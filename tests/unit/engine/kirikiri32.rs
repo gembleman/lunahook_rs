@@ -691,7 +691,6 @@ fn layer_ex_draw_fixture(check: &[u8; 18]) -> Vec<ScanRange> {
     for unit in LAYER_EX_DRAW_TJS_STRING.encode_utf16().chain([0]) {
         data.extend_from_slice(&unit.to_le_bytes());
     }
-    data.push(0);
     vec![
         ScanRange::new(base, text, true).unwrap(),
         ScanRange::new(data_base, data, false).unwrap(),

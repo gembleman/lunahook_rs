@@ -313,7 +313,7 @@ fn embed_system44_before_writes_new_text_and_after_restores_original_bytes() {
     let mut split = None;
     embed_system44_hook_before(&context, &HookParam::default(), &mut buffer, &mut split);
     assert_eq!(buffer.as_bytes(), &[0x82, 0xa0, 0x82, 0xa2]);
-    assert_eq!(split, Some(2));
+    assert_eq!(split, Some(ROLE_NAME));
 
     let config = HookConfig::embed_system44_before();
     let write = embed_system44_embed_callback(&config, &context, b"hello\0").expect("embed op");
@@ -425,7 +425,7 @@ fn embed_system44_hook_before_reports_scenario_role() {
     let mut split_out = None;
     embed_system44_hook_before(&context, &HookParam::default(), &mut buffer, &mut split_out);
     assert_eq!(buffer.as_bytes(), text.as_slice());
-    assert_eq!(split_out, Some(1));
+    assert_eq!(split_out, Some(ROLE_SCENARIO));
 }
 
 #[test]
@@ -445,7 +445,7 @@ fn embed_system44_hook_before_reports_other_role() {
     let mut split_out = None;
     embed_system44_hook_before(&context, &HookParam::default(), &mut buffer, &mut split_out);
     assert_eq!(buffer.as_bytes(), text.as_slice());
-    assert_eq!(split_out, Some(3));
+    assert_eq!(split_out, Some(ROLE_OTHER));
 }
 
 #[test]
@@ -464,7 +464,7 @@ fn embed_system44_hook_before_allows_short_other_text() {
     let mut split_out = None;
     embed_system44_hook_before(&context, &HookParam::default(), &mut buffer, &mut split_out);
     assert_eq!(buffer.as_bytes(), &[0x82, 0xcd, 0x82, 0xa2]);
-    assert_eq!(split_out, Some(3));
+    assert_eq!(split_out, Some(ROLE_OTHER));
 }
 
 #[test]

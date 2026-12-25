@@ -40,6 +40,10 @@ const SYSTEM44_TEXT_OFFSET: usize = 8;
 const SYSTEM44_SIZE_OFFSET: usize = 12;
 const SYSTEM44_CAPACITY_OFFSET: usize = 16;
 
+const SYSTEM44_ECX_SPLIT_OFFSET: usize = 0x34;
+const NEAR_CALL_LEN: usize = 5;
+const TEST_AL_AL: [u8; 2] = [0x84, 0xc0];
+
 const ROLE_SCENARIO: usize = 1;
 const ROLE_NAME: usize = 2;
 const ROLE_OTHER: usize = 3;
@@ -77,6 +81,10 @@ fn reg_ecx(_context: &HookContext) -> usize {
 
 fn is_other_text(text: &[u8]) -> bool {
     text == OTHER_TEXT_IIE || text == OTHER_TEXT_HAI
+}
+
+fn is_ignored_split(split: usize) -> bool {
+    split > 0xff || (split != 0 && split < 0xf)
 }
 
 fn system44_arg_address(context: &HookContext) -> Option<usize> {
@@ -133,13 +141,13 @@ pub fn embed_system44_hook_before(
     };
     let ecx = reg_ecx(context);
     let Some(split_raw) = ecx
-        .checked_add(0x34)
+        .checked_add(SYSTEM44_ECX_SPLIT_OFFSET)
         .and_then(crate::engine::safe_read::u32)
     else {
         return;
     };
     let split_value = split_raw as usize;
-    if split_value > 0xff || (split_value != 0 && split_value < 0xf) {
+    if is_ignored_split(split_value) {
         return;
     }
     let Some(arg) = read_system44_arg(arg_address) else {
@@ -476,8 +484,8 @@ fn first_match(
     DiscoveryResult::NoMatch
 }
 
-fn system44_retaddr_is_c084(range: &ScanRange, addr: usize) -> bool {
-    let Some(retaddr) = addr.checked_add(5) else {
+fn system44_call_result_is_tested(range: &ScanRange, addr: usize) -> bool {
+    let Some(retaddr) = addr.checked_add(NEAR_CALL_LEN) else {
         return false;
     };
     let Some(idx) = retaddr.checked_sub(range.base) else {
@@ -486,17 +494,17 @@ fn system44_retaddr_is_c084(range: &ScanRange, addr: usize) -> bool {
     let Some(end) = idx.checked_add(2) else {
         return false;
     };
-    matches!(range.bytes.get(idx..end), Some([0x84, 0xc0]))
+    range.bytes.get(idx..end) == Some(&TEST_AL_AL[..])
 }
 
 fn embed_system44_candidates(range: &ScanRange, func_addr: usize) -> (Vec<HookCandidate>, usize) {
     let mut candidates = Vec::new();
-    let mut count = 0usize;
+    let mut tested_call_count = 0usize;
     iter_near_call_address(range, Architecture::X86, func_addr, 0, 0, |addr| {
-        if system44_retaddr_is_c084(range, addr) {
-            count += 1;
+        if system44_call_result_is_tested(range, addr) {
+            tested_call_count += 1;
         }
-        if let Some(after_addr) = addr.checked_add(5) {
+        if let Some(after_addr) = addr.checked_add(NEAR_CALL_LEN) {
             candidates.push(HookCandidate {
                 address: addr,
                 config: HookConfig::embed_system44_before(),
@@ -508,7 +516,7 @@ fn embed_system44_candidates(range: &ScanRange, func_addr: usize) -> (Vec<HookCa
         }
         true
     });
-    (candidates, count)
+    (candidates, tested_call_count)
 }
 
 fn strategy_embed_system44(input: &dyn ScanInput) -> DiscoveryResult {
@@ -520,8 +528,8 @@ fn strategy_embed_system44(input: &dyn ScanInput) -> DiscoveryResult {
         let Some(func_addr) = range.base.checked_add(offset) else {
             continue;
         };
-        let (candidates, count) = embed_system44_candidates(range, func_addr);
-        if count == 0 {
+        let (candidates, tested_call_count) = embed_system44_candidates(range, func_addr);
+        if tested_call_count == 0 {
             return DiscoveryResult::NoMatch;
         }
         return DiscoveryResult::from_candidates(candidates);

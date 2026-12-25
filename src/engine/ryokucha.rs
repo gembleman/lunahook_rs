@@ -257,7 +257,7 @@ fn ryokucha_special_text_fun(
             let Some(value) = (unsafe { context.read_stack_slot(index) }) else {
                 break;
             };
-            if (value >> 16) == 0 && (value >> 8) != 0 {
+            if is_double_byte_char(value) {
                 let word = value as u16;
                 buffer.assign_bytes(&word.to_le_bytes());
                 *split = None;
@@ -279,6 +279,11 @@ fn ryokucha_special_text_fun(
         *buffer = resolved_buffer;
         *split = resolved_split;
     }
+}
+
+#[cfg(target_arch = "x86")]
+fn is_double_byte_char(value: usize) -> bool {
+    (value >> 16) == 0 && (value >> 8) != 0
 }
 
 #[cfg(target_arch = "x86")]
@@ -338,8 +343,8 @@ fn ryokucha_dynamic_insert_address(
     let ptr = read_u32(node.checked_add(0xC)?)? as usize;
     let rel = read_u32(ptr.checked_sub(4)?)? as usize;
     let insert_addr = ptr.wrapping_add(rel);
-    let check = read_u32(insert_addr.checked_add(3)?)? as usize;
-    (check == handler).then_some(insert_addr)
+    let stored_handler = read_u32(insert_addr.checked_add(3)?)? as usize;
+    (stored_handler == handler).then_some(insert_addr)
 }
 
 fn ryokucha_dynamic_trigger(context: &mut DynamicHookContext<'_>) -> TriggerOutcome {

@@ -40,6 +40,8 @@ fn drops_this_call(counter: &AtomicUsize) -> bool {
 }
 
 pub fn sexfriend_clean(text: &[u8]) -> Vec<u8> {
+    const SJIS_LEFT_LENTICULAR_BRACKET: &[u8] = b"\x81\x79";
+    const SJIS_RIGHT_LENTICULAR_BRACKET: &[u8] = b"\x81\x7a";
     let view = mask_shiftjis_trail_bytes(text);
     let mut named = Vec::with_capacity(text.len());
     let mut copied = 0;
@@ -47,9 +49,9 @@ pub fn sexfriend_clean(text: &[u8]) -> Vec<u8> {
         let line = captures.get_match().range();
         let name = &captures[1];
         named.extend_from_slice(&text[copied..line.start]);
-        named.extend_from_slice(b"\x81\x79");
+        named.extend_from_slice(SJIS_LEFT_LENTICULAR_BRACKET);
         named.extend_from_slice(&text[line.start..line.start + name.len()]);
-        named.extend_from_slice(b"\x81\x7a");
+        named.extend_from_slice(SJIS_RIGHT_LENTICULAR_BRACKET);
         copied = line.end;
     }
     named.extend_from_slice(&text[copied..]);

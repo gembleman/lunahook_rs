@@ -184,18 +184,18 @@ impl MemoryRange {
         let mut pieces: Vec<(usize, Vec<u8>)> = Vec::new();
         let mut cursor = self.base;
         let end = self.end();
-        let mut open = false;
+        let mut extends_last_piece = false;
         while cursor < end {
             let take = (end - cursor).min(READ_CHUNK - cursor % READ_CHUNK);
             match crate::engine::safe_read::bytes(cursor, take) {
                 Some(chunk) => {
                     match pieces.last_mut() {
-                        Some((_, bytes)) if open => bytes.extend_from_slice(&chunk),
+                        Some((_, bytes)) if extends_last_piece => bytes.extend_from_slice(&chunk),
                         _ => pieces.push((cursor, chunk)),
                     }
-                    open = true;
+                    extends_last_piece = true;
                 }
-                None => open = false,
+                None => extends_last_piece = false,
             }
             cursor += take;
         }

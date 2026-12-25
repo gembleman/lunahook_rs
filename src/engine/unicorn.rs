@@ -172,20 +172,23 @@ fn cstr_at(address: usize) -> Vec<u8> {
     crate::engine::safe_read::c_string(address, TEXT_STORAGE_MAX)
 }
 
+const TEXT_SEPARATOR_LEN: usize = 13;
+
 fn is_text_separator(address: usize) -> bool {
-    let Some(bytes) = crate::engine::safe_read::bytes(address, 13) else {
+    let Some(bytes) = crate::engine::safe_read::bytes(address, TEXT_SEPARATOR_LEN) else {
         return false;
     };
-    bytes[0..4] == [0, 0, 0, 0] && bytes[8..13] == [0xff, 0xff, 0xff, 0xff, 0x0a]
+    bytes[0..4] == [0, 0, 0, 0] && bytes[8..TEXT_SEPARATOR_LEN] == [0xff, 0xff, 0xff, 0xff, 0x0a]
 }
 
 fn text_storage_load(text_address: usize) -> Vec<u8> {
+    const SEPARATOR_NEWLINE_OFFSET: usize = TEXT_SEPARATOR_LEN - 1;
     let mut data = cstr_at(text_address);
     let mut p = text_address.wrapping_add(data.len());
     let mut lines = 0usize;
     while lines < MAX_CONTINUATION_LINES && is_text_separator(p) {
         lines += 1;
-        p = p.wrapping_add(12);
+        p = p.wrapping_add(SEPARATOR_NEWLINE_OFFSET);
         let seg = cstr_at(p);
         data.extend_from_slice(&seg);
         p = p.wrapping_add(seg.len());
@@ -200,7 +203,7 @@ fn text_storage_save_ops(text_address: usize) -> Vec<EmbedOp> {
     let mut lines = 0usize;
     while lines < MAX_CONTINUATION_LINES && is_text_separator(p) {
         lines += 1;
-        p = p.wrapping_add(13);
+        p = p.wrapping_add(TEXT_SEPARATOR_LEN);
         let seg = cstr_at(p);
         if seg.is_empty() {
             continue;
@@ -274,7 +277,8 @@ fn unicorn_role_context(context: &HookContext) -> Option<UnicornRoleContext> {
         text_bytes
     };
     if role == ROLE_NAME {
-        old_data = crate::stringutils::str_replace_bytes(&old_data, b"\x81\x40", b"");
+        const SJIS_IDEOGRAPHIC_SPACE: &[u8] = b"\x81\x40";
+        old_data = crate::stringutils::str_replace_shiftjis(&old_data, SJIS_IDEOGRAPHIC_SPACE, b"");
     }
     Some(UnicornRoleContext {
         role,
@@ -478,6 +482,7 @@ fn strategy_embed(input: &dyn ScanInput) -> DiscoveryResult {
 }
 
 fn strategy_embed_scenario(input: &dyn ScanInput) -> DiscoveryResult {
+    const TEXT_OFFSET_DISP_OFFSET: usize = 2;
     let before_pat = BytePattern::must_parse(SIG_UNICORN_EMBED_BEFORE);
     let after_pat = BytePattern::must_parse(SIG_UNICORN_EMBED_AFTER);
     for range in input.ranges().iter().filter(|r| r.executable) {
@@ -488,7 +493,7 @@ fn strategy_embed_scenario(input: &dyn ScanInput) -> DiscoveryResult {
             continue;
         };
 
-        let Some(offset_start) = before_off.checked_add(2) else {
+        let Some(offset_start) = before_off.checked_add(TEXT_OFFSET_DISP_OFFSET) else {
             return DiscoveryResult::NoMatch;
         };
         let Some(offset_end) = offset_start.checked_add(4) else {

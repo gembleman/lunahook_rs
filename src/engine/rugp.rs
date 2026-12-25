@@ -55,6 +55,10 @@ static RUGP1_SLOT: AtomicU8 = AtomicU8::new(0);
 
 const RUGP1_SLOT_NONE: u8 = 0;
 
+const RUGP1_SCANNED_SLOTS: usize = 4;
+
+const RUGP1_SPLIT_SLOT: usize = 2;
+
 fn rugp1_resolved_config(slot: usize, allow_split: bool) -> HookConfig {
     HookConfig {
         architecture: Architecture::X86,
@@ -71,7 +75,7 @@ fn rugp1_resolved_config(slot: usize, allow_split: bool) -> HookConfig {
             length_offset: None,
             padding: 0,
         },
-        split: (slot == 2 && allow_split).then_some(SplitSpec {
+        split: (slot == RUGP1_SPLIT_SLOT && allow_split).then_some(SplitSpec {
             source: ExtractionSource::Stack(StackSlot::X86(X86StackSlot(1))),
             indirect: None,
         }),
@@ -90,11 +94,12 @@ fn rugp1_text_fun_impl(
 ) {
     let latch = RUGP1_SLOT.load(Ordering::Acquire);
     if latch == RUGP1_SLOT_NONE {
-        for index in 0..4 {
+        for index in 0..RUGP1_SCANNED_SLOTS {
             let Some(value) = (unsafe { context.read_stack_slot(index) }) else {
                 break;
             };
-            if value >> 16 == 0 {
+            let is_ansi_char = value >> 16 == 0;
+            if is_ansi_char {
                 let bytes = (value as u16).to_le_bytes();
                 buffer.assign_bytes(&bytes);
                 *split = None;

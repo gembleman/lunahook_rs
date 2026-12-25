@@ -716,7 +716,7 @@ mod windows_impl {
             );
             let mut instructions = Vec::<Instruction>::new();
             let mut stolen_len = 0usize;
-            let mut branch_dest = target;
+            let mut farthest_branch_target = target;
             while stolen_len < patch_len {
                 let instruction = decoder.decode();
                 if instruction.is_invalid() || instruction.len() == 0 {
@@ -725,12 +725,14 @@ mod windows_impl {
                 let instruction_ip = target + stolen_len;
                 match classify_stolen(&instruction, target, patch_len) {
                     StolenFlow::Continue => {}
-                    StolenFlow::Internal(dest) => branch_dest = branch_dest.max(dest),
+                    StolenFlow::Internal(dest) => {
+                        farthest_branch_target = farthest_branch_target.max(dest)
+                    }
                     StolenFlow::Unsupported => {
                         return Err(HookError::UnsupportedFunction(instruction_ip));
                     }
                     StolenFlow::Terminates => {
-                        if instruction_ip >= branch_dest {
+                        if instruction_ip >= farthest_branch_target {
                             stolen_len += instruction.len();
                             instructions.push(instruction);
                             break;
@@ -760,12 +762,12 @@ mod windows_impl {
                 }
             };
             let trampoline_len = relocated_code.len();
-            if branch_dest > target
+            if farthest_branch_target > target
                 && relocation_shifts_a_branch_target(
                     &instructions,
                     &new_offsets,
                     trampoline_len,
-                    branch_dest,
+                    farthest_branch_target,
                 )
             {
                 release_executable(trampoline, TRAMPOLINE_SIZE);
@@ -1207,12 +1209,12 @@ mod windows_impl {
         instructions: &[Instruction],
         new_offsets: &[u32],
         trampoline_len: usize,
-        branch_dest: usize,
+        farthest_branch_target: usize,
     ) -> bool {
         instructions
             .iter()
             .enumerate()
-            .filter(|(_, instruction)| (instruction.ip() as usize) < branch_dest)
+            .filter(|(_, instruction)| (instruction.ip() as usize) < farthest_branch_target)
             .any(|(index, instruction)| {
                 let Some(&start) = new_offsets.get(index) else {
                     return true;

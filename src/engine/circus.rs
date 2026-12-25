@@ -157,17 +157,17 @@ fn circus_embed_ltrim(text_addr: usize) -> usize {
     if read_u8_at(text_addr) != b'@' {
         return text_addr;
     }
-    let mut p = text_addr;
+    let mut cursor = text_addr;
     loop {
-        p = match p.checked_add(1) {
+        cursor = match cursor.checked_add(1) {
             Some(next) => next,
-            None => return p,
+            None => return cursor,
         };
-        if (read_u8_at(p) as i8) <= 0 {
+        if (read_u8_at(cursor) as i8) <= 0 {
             break;
         }
     }
-    p
+    cursor
 }
 
 pub fn circus_embed_text_fun(

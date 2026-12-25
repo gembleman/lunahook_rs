@@ -33,6 +33,7 @@ const GRID_BYTES: usize = 0x88;
 const GRID_NDIMS: usize = 0x8c;
 const GRID_DIMS: usize = 0x90;
 const CELL: usize = 12;
+const VISIBLE_CELL_STATE: u32 = 1;
 
 const STABLE_MS: u32 = 400;
 
@@ -58,7 +59,7 @@ pub fn grid_text(cells: &[u8], rows: usize, cols: usize) -> Vec<u8> {
             let Some(cell) = cells.get(at..at + CELL) else {
                 continue;
             };
-            if u32::from_le_bytes([cell[0], cell[1], cell[2], cell[3]]) != 1 {
+            if u32::from_le_bytes([cell[0], cell[1], cell[2], cell[3]]) != VISIBLE_CELL_STATE {
                 continue;
             }
             line.extend(cell[4..7].iter().copied().take_while(|&b| b != 0));

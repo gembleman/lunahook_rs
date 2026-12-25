@@ -24,17 +24,19 @@ const SIG_OLD2_CALL: &str =
 
 const SIG_OLD2_CALL_LEN: usize = 25;
 
+const CALL_INSTRUCTION_LEN: usize = 5;
+
 const OLD2_CALL_WINDOW: usize = 0x100;
 
 static SILKYSX_NEWLINE_FIRST: Mutex<bool> = Mutex::new(false);
 
 fn normalize_silkysx_text(bytes: &[u8]) -> (Vec<u8>, bool) {
-    let replaced = crate::stringutils::str_replace_bytes(
+    let replaced = crate::stringutils::str_replace_shiftjis(
         bytes,
         &[0x84, 0xa5, 0x84, 0xa7],
         &[0x81, 0x5b, 0x81, 0x5b],
     );
-    let replaced = crate::stringutils::str_replace_bytes(&replaced, b"\\n", b"\n");
+    let replaced = crate::stringutils::str_replace_shiftjis(&replaced, b"\\n", b"\n");
 
     let mut result = Vec::with_capacity(replaced.len());
     let mut has_first_newline = false;
@@ -269,12 +271,14 @@ fn strategy_old2(input: &dyn ScanInput) -> DiscoveryResult {
                 continue;
             };
             let call_offset = anchor_offset + call_rel_offset;
-            let Some(call_instr_offset) = call_offset.checked_add(SIG_OLD2_CALL_LEN - 5) else {
+            let Some(call_instr_offset) =
+                call_offset.checked_add(SIG_OLD2_CALL_LEN - CALL_INSTRUCTION_LEN)
+            else {
                 continue;
             };
             let Some(rel_bytes) = range
                 .bytes
-                .get(call_instr_offset + 1..call_instr_offset + 5)
+                .get(call_instr_offset + 1..call_instr_offset + CALL_INSTRUCTION_LEN)
             else {
                 continue;
             };
@@ -282,7 +286,9 @@ fn strategy_old2(input: &dyn ScanInput) -> DiscoveryResult {
             let Some(call_instr_addr) = range.base.checked_add(call_instr_offset) else {
                 continue;
             };
-            let target = (call_instr_addr as u32).wrapping_add(5).wrapping_add(rel) as usize;
+            let target = (call_instr_addr as u32)
+                .wrapping_add(CALL_INSTRUCTION_LEN as u32)
+                .wrapping_add(rel) as usize;
             candidates.push(HookCandidate {
                 address: target,
                 config: HookConfig::silkysveryveryold_old2(),

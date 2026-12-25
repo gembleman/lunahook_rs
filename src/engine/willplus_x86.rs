@@ -397,6 +397,8 @@ fn ansi_scenario(
     }
 }
 
+const OTHER_ANSI_TEXT_STACK_SLOT: usize = 8;
+
 fn other_ansi_text(
     context: &HookContext,
     _hp: &HookParam,
@@ -411,7 +413,7 @@ fn other_ansi_text(
         return;
     }
     let text = context
-        .stack_slot_address(8)
+        .stack_slot_address(OTHER_ANSI_TEXT_STACK_SLOT)
         .and_then(crate::engine::safe_read::usize)
         .map(|address| crate::engine::safe_read::c_string(address, 16 * 1024))
         .unwrap_or_default();
@@ -643,7 +645,7 @@ impl WillPlus32Adapter {
                     cfg.hook_type |= HookType::EMBED_ABLE
                         | HookType::EMBED_DYNA_SJIS
                         | HookType::EMBED_AFTER_OVERWRITE;
-                    cfg.extraction.source = stack(8);
+                    cfg.extraction.source = stack(OTHER_ANSI_TEXT_STACK_SLOT);
                     candidates.push(HookCandidate {
                         address,
                         config: cfg,

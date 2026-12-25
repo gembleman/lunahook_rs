@@ -12,7 +12,7 @@ use crate::context::HookContext;
 use crate::discovery::BytePattern;
 use crate::filters::FilterBuffer;
 use crate::params::{HookParam, HookType};
-use crate::stringutils::{start_with_bytes, str_replace_bytes};
+use crate::stringutils::{start_with_bytes, str_replace_shiftjis};
 use std::collections::HashMap;
 
 const FILE_EVIDENCE: [&str; 7] = [
@@ -60,7 +60,7 @@ pub fn hug_text_fun(
     let lasts = lasts.get_or_insert_with(HashMap::new);
     let key = (x, y);
     let thislast = lasts.entry(key).or_default();
-    let parse = |s: Vec<u8>| str_replace_bytes(&s, RET_STRIP, b"");
+    let parse = |s: Vec<u8>| str_replace_shiftjis(&s, RET_STRIP, b"");
     let emitted = if !thislast.is_empty() && start_with_bytes(&text, thislast) {
         parse(text[thislast.len()..].to_vec())
     } else {

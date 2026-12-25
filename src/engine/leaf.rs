@@ -206,7 +206,7 @@ pub fn leaf_embed_hook2(
     let Ok(mut save) = LEAF_SAVE.lock() else {
         return;
     };
-    let removed = crate::stringutils::str_replace_bytes(&save, b"\\k", b"");
+    let removed = crate::stringutils::str_replace_shiftjis(&save, b"\\k", b"");
     let replaced = crate::stringutils::re_sub_ansi(&removed, hp, r"<R(.+?)\|.+>", Some(1));
     *save = replaced.clone();
     drop(save);
@@ -293,7 +293,7 @@ pub fn kizuato_text_fun(
 
     let mut current = selected;
     for tag in [b"\\n".as_slice(), b"\\k".as_slice(), b"\\s".as_slice()] {
-        current = crate::stringutils::str_replace_bytes(&current, tag, b"");
+        current = crate::stringutils::str_replace_shiftjis(&current, tag, b"");
     }
     let current = crate::stringutils::re_sub_ansi(&current, hp, r"<R(.*?)\|(.*?)>", Some(1));
     let current = crate::stringutils::re_sub_bytes(&current, r"<[A-Za-z]\d*(.*?)>", "$1");

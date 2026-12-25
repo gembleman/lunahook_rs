@@ -38,14 +38,28 @@ pub fn systemaoi_special_filter(buffer: &mut FilterBuffer, _hp: &HookParam) {
     }
 }
 
+const IDEOGRAPHIC_SPACE: u16 = 0x3000;
+const SJIS_IDEOGRAPHIC_SPACE: [u8; 2] = [0x81, 0x40];
+#[cfg(target_arch = "x86")]
+const CALL_INDIRECT_OPCODE: u16 = 0x15ff;
+#[cfg(target_arch = "x86")]
+const CALL_REL32_OPCODE: u8 = 0xe8;
+
+fn starts_with_sjis_ideographic_space(bytes: &[u8], pos: usize) -> bool {
+    bytes
+        .get(pos..)
+        .is_some_and(|rest| rest.starts_with(&SJIS_IDEOGRAPHIC_SPACE))
+}
+
 pub(crate) fn systemaoi_ltrim_w(units: &[u16]) -> usize {
-    const QUOTES: [(u16, u16); 2] = [(b'<' as u16, b'>' as u16), (b'[' as u16, b']' as u16)];
+    const LEADING_TAG_BRACKETS: [(u16, u16); 2] =
+        [(b'<' as u16, b'>' as u16), (b'[' as u16, b']' as u16)];
     let mut pos = 0usize;
-    for (open, close) in QUOTES {
+    for (open, close) in LEADING_TAG_BRACKETS {
         while units.get(pos) == Some(&open) {
             if let Some(rel) = units[pos..].iter().position(|&unit| unit == close) {
                 pos += rel + 1;
-                if units.get(pos) == Some(&0x3000) {
+                if units.get(pos) == Some(&IDEOGRAPHIC_SPACE) {
                     pos += 1;
                 }
             } else {
@@ -104,14 +118,14 @@ pub(crate) fn systemaoi_ex_w_embed_callback(
 }
 
 pub(crate) fn systemaoi_ltrim_a(bytes: &[u8]) -> usize {
-    const QUOTES: [(u8, u8); 2] = [(b'<', b'>'), (b'[', b']')];
+    const LEADING_TAG_BRACKETS: [(u8, u8); 2] = [(b'<', b'>'), (b'[', b']')];
     let view = crate::stringutils::mask_shiftjis_trail_bytes(bytes);
     let mut pos = 0usize;
-    for (open, close) in QUOTES {
+    for (open, close) in LEADING_TAG_BRACKETS {
         while bytes.get(pos) == Some(&open) {
             if let Some(rel) = view[pos..].iter().position(|&byte| byte == close) {
                 pos += rel + 1;
-                if bytes.get(pos) == Some(&0x81) && bytes.get(pos + 1) == Some(&0x40) {
+                if starts_with_sjis_ideographic_space(bytes, pos) {
                     pos += 2;
                 }
             } else {
@@ -181,7 +195,7 @@ pub fn systemaoi_dynamic_text_fun(
             return;
         };
         let mut start = pos + 1;
-        if units.get(start) == Some(&0x3000) {
+        if units.get(start) == Some(&IDEOGRAPHIC_SPACE) {
             start += 1;
         }
         buffer.assign_utf16(&units[start..]);
@@ -194,7 +208,7 @@ pub fn systemaoi_dynamic_text_fun(
             return;
         };
         let mut start = pos + 1;
-        if bytes.get(start) == Some(&0x81) && bytes.get(start + 1) == Some(&0x40) {
+        if starts_with_sjis_ideographic_space(&bytes, start) {
             start += 2;
         }
         buffer.assign_bytes(&bytes[start..]);
@@ -303,14 +317,20 @@ fn live_main_module_code_range() -> Option<(usize, usize)> {
     if base == 0 {
         return None;
     }
-    crate::discovery::query_module_limits(base, 0x1000, crate::discovery::PageProtection::Execute)
-        .ok()
+    const PE_HEADER_SPAN: usize = 0x1000;
+    crate::discovery::query_module_limits(
+        base,
+        PE_HEADER_SPAN,
+        crate::discovery::PageProtection::Execute,
+    )
+    .ok()
 }
 
 #[cfg(target_arch = "x86")]
 fn systemaoi_resolve_call_target(k: usize) -> Option<usize> {
     let field = crate::engine::safe_read::u32(k.wrapping_sub(4))? as usize;
-    let short_jump = crate::engine::safe_read::u32(k.wrapping_sub(5))? == 0xe8;
+    let short_jump =
+        crate::engine::safe_read::u32(k.wrapping_sub(5))? == u32::from(CALL_REL32_OPCODE);
     Some(if short_jump {
         field.wrapping_add(k)
     } else {
@@ -338,7 +358,7 @@ fn systemaoi_scan_stack(esp: usize, low: usize, high: usize) -> SystemAoiScanRes
                 crate::engine::safe_read::u16(k.wrapping_sub(6)),
                 crate::engine::safe_read::u8(k.wrapping_sub(5)),
             )
-            && (word == 0x15ff || byte == 0xe8)
+            && (word == CALL_INDIRECT_OPCODE || byte == CALL_REL32_OPCODE)
         {
             return match systemaoi_resolve_call_target(k) {
                 Some(0) | None => SystemAoiScanResult::ZeroAddress,

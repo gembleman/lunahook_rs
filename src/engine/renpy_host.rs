@@ -42,10 +42,12 @@ pub static PYTHON_MODULE_CANDIDATES: std::sync::LazyLock<Vec<String>> =
     });
 
 pub fn hookrenpy_module_allowed(module: &str) -> bool {
+    const LAST_PYTHON2_MINOR_WITHOUT_HOOKRENPY: u8 = 6;
     if !super::python2::is_python2_module(module) {
         return true;
     }
-    super::python2::python2_minor(module).is_some_and(|minor| minor > 6)
+    super::python2::python2_minor(module)
+        .is_some_and(|minor| minor > LAST_PYTHON2_MINOR_WITHOUT_HOOKRENPY)
 }
 
 #[derive(Clone, Copy)]

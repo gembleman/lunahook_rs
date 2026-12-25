@@ -19,8 +19,9 @@ const FUNCSTART_RANGE: usize = 0x100;
 pub type DiscoveryResult = CommonDiscoveryResult<HookCandidate>;
 
 pub fn terios_filter(buffer: &mut FilterBuffer, _hp: &HookParam) {
+    const LEADING_BYTES_CHECKED: usize = 2;
     let bytes = buffer.as_bytes();
-    if all_ascii_bytes(&bytes[..bytes.len().min(2)]) {
+    if all_ascii_bytes(&bytes[..bytes.len().min(LEADING_BYTES_CHECKED)]) {
         buffer.clear();
     }
 }

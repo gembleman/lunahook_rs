@@ -78,13 +78,19 @@ impl V8StringRuntime {
             if length <= 0 || length > MAX_BYTES {
                 return None;
             }
-            let mut bytes = vec![0i8; length as usize + 1];
-            let mut characters = 0i32;
-            let copied = write.write(string, bytes.as_mut_ptr(), length + 1, &raw mut characters);
-            if copied <= 0 {
+            let capacity_with_nul = length + 1;
+            let mut bytes = vec![0i8; capacity_with_nul as usize];
+            let mut char_count = 0i32;
+            let copied_bytes = write.write(
+                string,
+                bytes.as_mut_ptr(),
+                capacity_with_nul,
+                &raw mut char_count,
+            );
+            if copied_bytes <= 0 {
                 return None;
             }
-            let mut end = (copied as usize).min(bytes.len());
+            let mut end = (copied_bytes as usize).min(bytes.len());
             if bytes[end - 1] == 0 {
                 end -= 1;
             }
@@ -122,13 +128,16 @@ impl Writer {
     }
 }
 
+#[cfg(target_arch = "x86")]
+const UNUSED_EDX: usize = 0;
+
 pub unsafe fn v8_get_current_context(address: usize, isolate: usize) -> usize {
     let mut context = 0usize;
     #[cfg(target_arch = "x86")]
     unsafe {
         let call: unsafe extern "fastcall" fn(usize, usize, *mut usize) =
             std::mem::transmute(address);
-        call(isolate, 0, &raw mut context);
+        call(isolate, UNUSED_EDX, &raw mut context);
     }
     #[cfg(not(target_arch = "x86"))]
     unsafe {
@@ -144,7 +153,7 @@ pub unsafe fn v8_script_run_local(address: usize, script: usize) -> usize {
     unsafe {
         let call: unsafe extern "fastcall" fn(usize, usize, *mut usize) =
             std::mem::transmute(address);
-        call(script, 0, &raw mut result);
+        call(script, UNUSED_EDX, &raw mut result);
     }
     #[cfg(not(target_arch = "x86"))]
     unsafe {
@@ -160,7 +169,7 @@ pub unsafe fn v8_script_run_maybe(address: usize, script: usize, context: usize)
     unsafe {
         let call: unsafe extern "fastcall" fn(usize, usize, *mut usize, usize) =
             std::mem::transmute(address);
-        call(script, 0, &raw mut result, context);
+        call(script, UNUSED_EDX, &raw mut result, context);
     }
     #[cfg(not(target_arch = "x86"))]
     unsafe {
@@ -174,7 +183,7 @@ unsafe fn v8_utf8_length(address: usize, string: usize) -> i32 {
     #[cfg(target_arch = "x86")]
     unsafe {
         let call: unsafe extern "fastcall" fn(usize, usize) -> i32 = std::mem::transmute(address);
-        call(string, 0)
+        call(string, UNUSED_EDX)
     }
     #[cfg(not(target_arch = "x86"))]
     unsafe {
@@ -188,7 +197,7 @@ unsafe fn v8_utf8_length_isolate(address: usize, string: usize, isolate: usize) 
     unsafe {
         let call: unsafe extern "fastcall" fn(usize, usize, usize) -> i32 =
             std::mem::transmute(address);
-        call(string, 0, isolate)
+        call(string, UNUSED_EDX, isolate)
     }
     #[cfg(not(target_arch = "x86"))]
     unsafe {
@@ -218,7 +227,9 @@ unsafe fn v8_write_utf8_isolate(
             *mut i32,
             i32,
         ) -> i32 = std::mem::transmute(address);
-        call(string, 0, isolate, buffer, length, written, options)
+        call(
+            string, UNUSED_EDX, isolate, buffer, length, written, options,
+        )
     }
     #[cfg(not(target_arch = "x86"))]
     unsafe {
@@ -247,7 +258,7 @@ unsafe fn v8_write_utf8(
     unsafe {
         let call: unsafe extern "fastcall" fn(usize, usize, *mut i8, i32, *mut i32, i32) -> i32 =
             std::mem::transmute(address);
-        call(string, 0, buffer, length, written, options)
+        call(string, UNUSED_EDX, buffer, length, written, options)
     }
     #[cfg(not(target_arch = "x86"))]
     unsafe {
@@ -1111,14 +1122,14 @@ pub fn try_hook_v8(host: &mut dyn V8Host) -> bool {
             let port = host.http_port();
             host.log(&format!("{} {port}", host.process_id()));
 
-            if let Some(address) = host.content_bypass_address() {
-                if !host.install_hook(&V8HookRequest {
+            if let Some(address) = host.content_bypass_address()
+                && !host.install_hook(&V8HookRequest {
                     kind: V8HookKind::ContentBypass,
                     name: "nwjs/electron rpgmakermv/tyranoscript",
                     address,
-                }) {
-                    host.log(&format!("content bypass hook failed at {address:#x}"));
-                }
+                })
+            {
+                host.log(&format!("content bypass hook failed at {address:#x}"));
             }
 
             host.set_dont_detach();

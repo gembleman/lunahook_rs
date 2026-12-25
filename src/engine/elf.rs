@@ -63,6 +63,11 @@ const ARG_OFFS: usize = 4 * 5;
 const ARG_NAME_OFFS: usize = 4 * 10;
 const ARG_TEXT_OFFS: usize = 4 * 3;
 
+const TEXT_UNION_OFFSET_IN_ARG: usize = 12;
+const TEXT_UNION_SIZE_OFFSET: usize = 0x10;
+const TEXT_UNION_CAPACITY_OFFSET: usize = 0x14;
+const TEXT_UNION_INLINE_CAPACITY: usize = 16;
+
 fn read_cstr(addr: usize, cap: usize) -> Vec<u8> {
     crate::engine::safe_read::c_string(addr, cap)
 }
@@ -75,15 +80,17 @@ fn read_text_union_a(ptr: usize) -> Vec<u8> {
     if ptr == 0 {
         return Vec::new();
     }
-    let Some(capacity) = crate::engine::safe_read::u32(ptr.wrapping_add(0x14)) else {
+    let Some(capacity) =
+        crate::engine::safe_read::u32(ptr.wrapping_add(TEXT_UNION_CAPACITY_OFFSET))
+    else {
         return Vec::new();
     };
-    let Some(size) = crate::engine::safe_read::u32(ptr.wrapping_add(0x10)) else {
+    let Some(size) = crate::engine::safe_read::u32(ptr.wrapping_add(TEXT_UNION_SIZE_OFFSET)) else {
         return Vec::new();
     };
     let capacity = capacity as usize;
     let size = size as usize;
-    let text_ptr = if capacity < 16 {
+    let text_ptr = if capacity < TEXT_UNION_INLINE_CAPACITY {
         ptr
     } else {
         crate::engine::safe_read::u32(ptr).unwrap_or(0) as usize
@@ -96,7 +103,7 @@ fn read_text_union_a(ptr: usize) -> Vec<u8> {
 
 fn malunohuanzhe_object_address(context: &HookContext) -> Option<usize> {
     let a2 = unsafe { context.read_stack_slot(1) }?;
-    a2.checked_add(12)
+    a2.checked_add(TEXT_UNION_OFFSET_IN_ARG)
 }
 
 fn malunohuanzhe_text_fun(
@@ -134,6 +141,14 @@ fn embed_elf_arg(context: &HookContext) -> Option<usize> {
     (arg != 0).then_some(arg)
 }
 
+fn is_scenario_arg(arg: usize) -> bool {
+    read_u32(arg + ARG_OFFS) == 0
+}
+
+fn is_name_arg(arg: usize) -> bool {
+    read_u32(arg + ARG_NAME_OFFS) == 0
+}
+
 fn embed_elf_scenario_text_field(arg: usize) -> Option<usize> {
     arg.checked_add(ARG_OFFS)?.checked_add(ARG_TEXT_OFFS)
 }
@@ -143,7 +158,7 @@ fn embed_elf_name_text_addr(arg: usize) -> Option<usize> {
 }
 
 fn is_pointer_readable(address: usize) -> bool {
-    address != 0 && crate::engine::safe_read::bytes(address, 4).is_some()
+    address != 0 && crate::engine::safe_read::bytes(address, PTR_SIZE).is_some()
 }
 
 pub fn embed_elf_hook_before(
@@ -156,7 +171,7 @@ pub fn embed_elf_hook_before(
         return;
     };
 
-    if read_u32(arg + ARG_OFFS) == 0 {
+    if is_scenario_arg(arg) {
         *split = Some(ROLE_SCENARIO);
         let Some(text_field) = embed_elf_scenario_text_field(arg) else {
             return;
@@ -169,7 +184,7 @@ pub fn embed_elf_hook_before(
         return;
     }
 
-    if read_u32(arg + ARG_NAME_OFFS) == 0 {
+    if is_name_arg(arg) {
         *split = Some(ROLE_NAME);
         let Some(name_text_addr) = embed_elf_name_text_addr(arg) else {
             return;
@@ -189,7 +204,7 @@ pub(crate) fn embed_elf_embed_callback(
 ) -> Option<EmbedWrite> {
     let arg = embed_elf_arg(context)?;
 
-    if read_u32(arg + ARG_OFFS) == 0 {
+    if is_scenario_arg(arg) {
         let text_field = embed_elf_scenario_text_field(arg)?;
         let text = read_u32(text_field) as usize;
         if !is_pointer_readable(text) {
@@ -212,7 +227,7 @@ pub(crate) fn embed_elf_embed_callback(
         });
     }
 
-    if read_u32(arg + ARG_NAME_OFFS) == 0 {
+    if is_name_arg(arg) {
         let name_text_addr = embed_elf_name_text_addr(arg)?;
         let old_data = crate::engine::safe_read::c_string(name_text_addr, 16 * 1024);
         let new_data = translated
@@ -307,10 +322,10 @@ pub fn special_hook_elf(
 }
 
 fn is_shiftjis_word(w: u16) -> bool {
-    let low = (w & 0xff) as u8;
-    let high = (w >> 8) as u8;
-    let lead_ok = (0x81..=0x9f).contains(&low) || (0xe0..=0xef).contains(&low);
-    let trail_ok = (0x40..=0x7e).contains(&high) || (0x80..=0xfc).contains(&high);
+    let lead = (w & 0xff) as u8;
+    let trail = (w >> 8) as u8;
+    let lead_ok = (0x81..=0x9f).contains(&lead) || (0xe0..=0xef).contains(&lead);
+    let trail_ok = (0x40..=0x7e).contains(&trail) || (0x80..=0xfc).contains(&trail);
     lead_ok && trail_ok
 }
 
@@ -1018,7 +1033,16 @@ fn read_i32_from_ranges(ranges: &[ScanRange], addr: usize) -> Option<i32> {
     Some(i32::from_le_bytes(bytes))
 }
 
+fn is_disp32_only_modrm(modrm: u8) -> bool {
+    matches!(modrm, 0x05 | 0x0d | 0x1d | 0x15)
+}
+
 fn aiwin6(input: &dyn ScanInput) -> DiscoveryResult {
+    const MODRM_OFFSET: usize = 2;
+    const DISP32_OFFSET: usize = 3;
+    const EXPECTED_TARGET_VALUE: i32 = 0x7581;
+    const FUNCSTART_SEARCH_LIMIT: usize = 0x200;
+
     let pat = BytePattern::must_parse(SIG_ELF_AIWIN6);
     let main_ranges = input.readable_main_ranges();
     let Some((module_start, module_end)) = main_module_bounds(main_ranges) else {
@@ -1030,11 +1054,14 @@ fn aiwin6(input: &dyn ScanInput) -> DiscoveryResult {
             let Some(addr) = range.base.checked_add(offset) else {
                 continue;
             };
-            let modrm = range.bytes[offset + 2];
-            if !matches!(modrm, 0x05 | 0x0d | 0x1d | 0x15) {
+            let modrm = range.bytes[offset + MODRM_OFFSET];
+            if !is_disp32_only_modrm(modrm) {
                 continue;
             }
-            let Some(disp32_bytes) = range.bytes.get(offset + 3..offset + 7) else {
+            let Some(disp32_bytes) = range
+                .bytes
+                .get(offset + DISP32_OFFSET..offset + DISP32_OFFSET + 4)
+            else {
                 continue;
             };
             let disp32 =
@@ -1046,10 +1073,10 @@ fn aiwin6(input: &dyn ScanInput) -> DiscoveryResult {
             let Some(value) = read_i32_from_ranges(main_ranges, target) else {
                 continue;
             };
-            if value != 0x7581 {
+            if value != EXPECTED_TARGET_VALUE {
                 continue;
             }
-            let Some(func_start) = find_funcstart(range, addr, 0x200) else {
+            let Some(func_start) = find_funcstart(range, addr, FUNCSTART_SEARCH_LIMIT) else {
                 continue;
             };
             return DiscoveryResult::Found(vec![HookCandidate {
@@ -1110,18 +1137,19 @@ fn malunohuanzhe(input: &dyn ScanInput) -> DiscoveryResult {
             continue;
         };
         let match_addr = range.base + offset;
-        let Some(addr1) = find_enclosing_aligned_function(range, match_addr, MAX_FUNCTION_SIZE)
+        let Some(aligned_start) =
+            find_enclosing_aligned_function(range, match_addr, MAX_FUNCTION_SIZE)
         else {
             continue;
         };
-        let Some(addr2) = find_funcstart(range, match_addr, 0x100) else {
+        let Some(prologue_start) = find_funcstart(range, match_addr, 0x100) else {
             continue;
         };
-        if addr1 != addr2 {
+        if aligned_start != prologue_start {
             continue;
         }
         return DiscoveryResult::Found(vec![HookCandidate {
-            address: addr2,
+            address: prologue_start,
             config: HookConfig::elf_malunohuanzhe(),
         }]);
     }
@@ -1129,6 +1157,9 @@ fn malunohuanzhe(input: &dyn ScanInput) -> DiscoveryResult {
 }
 
 fn hyakki(input: &dyn ScanInput) -> DiscoveryResult {
+    const SYMBOL_ADDRESS_BYTES: std::ops::Range<usize> = 8..12;
+    const FUNCTION_SEARCH_LIMIT: usize = 0x80;
+
     let symbol_pat = BytePattern::must_parse(SIG_HYAKKI_SYMBOL);
     let mut symbol_addr: Option<u32> = None;
     for range in input.readable_main_ranges() {
@@ -1145,7 +1176,7 @@ fn hyakki(input: &dyn ScanInput) -> DiscoveryResult {
     };
 
     let addr_bytes = symbol_addr.to_le_bytes();
-    let bytes = [
+    let code_bytes = [
         0x66,
         0xc1,
         0xc0,
@@ -1160,18 +1191,18 @@ fn hyakki(input: &dyn ScanInput) -> DiscoveryResult {
         addr_bytes[3],
         0x57,
     ];
-    let mask: Vec<u8> = bytes
+    let mask: Vec<u8> = code_bytes
         .iter()
         .enumerate()
         .map(|(i, &b)| {
-            if (8..12).contains(&i) && b == XX {
+            if SYMBOL_ADDRESS_BYTES.contains(&i) && b == XX {
                 0
             } else {
                 0xFF
             }
         })
         .collect();
-    let pat = BytePattern::from_bytes_mask(&bytes, &mask)
+    let pat = BytePattern::from_bytes_mask(&code_bytes, &mask)
         .expect("bytes/mask length always matches (both derived from `bytes`)");
 
     let mut code_match: Option<(&ScanRange, usize)> = None;
@@ -1184,7 +1215,8 @@ fn hyakki(input: &dyn ScanInput) -> DiscoveryResult {
     let Some((range, match_addr)) = code_match else {
         return DiscoveryResult::NoMatch;
     };
-    let Some(func_addr) = find_enclosing_aligned_function(range, match_addr, 0x80) else {
+    let Some(func_addr) = find_enclosing_aligned_function(range, match_addr, FUNCTION_SEARCH_LIMIT)
+    else {
         return DiscoveryResult::NoMatch;
     };
     DiscoveryResult::Found(vec![HookCandidate {
@@ -1194,6 +1226,9 @@ fn hyakki(input: &dyn ScanInput) -> DiscoveryResult {
 }
 
 fn elf3(input: &dyn ScanInput) -> DiscoveryResult {
+    const MODRM_OFFSET: usize = 1;
+    const JUMP_DISTANCE_OFFSET: usize = 5;
+
     let pat = BytePattern::must_parse(SIG_ELF3);
     let mut candidates = Vec::new();
     for range in input.ranges().iter().filter(|r| r.executable) {
@@ -1201,11 +1236,11 @@ fn elf3(input: &dyn ScanInput) -> DiscoveryResult {
             let Some(addr) = range.base.checked_add(offset) else {
                 continue;
             };
-            let check1 = range.bytes[offset + 5];
-            if check1 != 0x02 && check1 != 0x04 {
+            let jump_distance = range.bytes[offset + JUMP_DISTANCE_OFFSET];
+            if jump_distance != 0x02 && jump_distance != 0x04 {
                 continue;
             }
-            let modrm = range.bytes[offset + 1];
+            let modrm = range.bytes[offset + MODRM_OFFSET];
             let config = match Elf3Register::from_modrm(modrm) {
                 Some(register) => register.hook_config(),
                 None => HookConfig::elf3_default(),
@@ -1265,12 +1300,14 @@ fn koihime(input: &dyn ScanInput) -> DiscoveryResult {
 }
 
 fn elf2_attach_function(input: &dyn ScanInput) -> DiscoveryResult {
+    const PUSH_EBX_LEN: usize = 1;
+
     let pat = BytePattern::must_parse(SIG_ELF2_ATTACH);
     for range in input.ranges().iter().filter(|r| r.executable) {
         if let Some(offset) = pat.find(&range.bytes) {
             let match_addr = range.base + offset;
             return DiscoveryResult::Found(vec![HookCandidate {
-                address: match_addr + 1,
+                address: match_addr + PUSH_EBX_LEN,
                 config: HookConfig::elf_special2(),
             }]);
         }
@@ -1279,15 +1316,19 @@ fn elf2_attach_function(input: &dyn ScanInput) -> DiscoveryResult {
 }
 
 fn elf2(input: &dyn ScanInput) -> DiscoveryResult {
+    const SECONDARY_SEARCH_WINDOW: usize = 0x100;
+
     let pat = BytePattern::must_parse(SIG_ELF2);
-    let pat2 = BytePattern::must_parse(SIG_ELF2_SECONDARY);
+    let secondary_pat = BytePattern::must_parse(SIG_ELF2_SECONDARY);
     for range in input.ranges().iter().filter(|r| r.executable) {
         let Some(offset) = pat.find(&range.bytes) else {
             continue;
         };
         let match_addr = range.base + offset;
-        let address = match reverse_find_in_range(&pat2, range, match_addr, 0x100) {
-            Some(addr2) => addr2 + pat2.len(),
+        let secondary =
+            reverse_find_in_range(&secondary_pat, range, match_addr, SECONDARY_SEARCH_WINDOW);
+        let address = match secondary {
+            Some(secondary_addr) => secondary_addr + secondary_pat.len(),
             None => match_addr + pat.len(),
         };
         return DiscoveryResult::Found(vec![HookCandidate {
@@ -1303,8 +1344,9 @@ fn elf_h1(input: &dyn ScanInput) -> DiscoveryResult {
     for range in input.ranges().iter().filter(|r| r.executable) {
         if let Some(offset) = pat.find(&range.bytes) {
             let match_addr = range.base + offset;
+            let call_opcode_addr = match_addr + pat.len() - 1;
             return DiscoveryResult::Found(vec![HookCandidate {
-                address: match_addr + pat.len() - 1,
+                address: call_opcode_addr,
                 config: HookConfig::elf_h1(),
             }]);
         }
@@ -1352,6 +1394,8 @@ fn elf_el(input: &dyn ScanInput) -> DiscoveryResult {
 }
 
 fn elf_deja(input: &dyn ScanInput) -> DiscoveryResult {
+    const FUNCTION_SEARCH_LIMIT: usize = 0x18;
+
     let pat = BytePattern::must_parse(SIG_ELF_DEJA);
     for range in input.ranges().iter().filter(|r| r.executable) {
         let Some(first_offset) = pat.find(&range.bytes) else {
@@ -1364,7 +1408,9 @@ fn elf_deja(input: &dyn ScanInput) -> DiscoveryResult {
             continue;
         }
         let last_addr = range.base + last_offset;
-        let Some(func_addr) = find_enclosing_aligned_function(range, last_addr, 0x18) else {
+        let Some(func_addr) =
+            find_enclosing_aligned_function(range, last_addr, FUNCTION_SEARCH_LIMIT)
+        else {
             continue;
         };
         return DiscoveryResult::Found(vec![HookCandidate {

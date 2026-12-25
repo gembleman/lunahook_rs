@@ -18,6 +18,10 @@ pub const TEXT_SIGNATURE: &str = "83 bf 2c 03 00 00 00 8b 8f a8 02 00 00 8b 59 0
 
 pub const NAME_SIGNATURE: &str = "53 55 8b 6c 24 10 56 8b f0 8a 1e 84 db 74 ?? 57 0f b6 fb 57 83 c6 01 e8 ?? ?? ?? ?? 83 c4 04 85 c0 75 ?? f6 87 ?? ?? ?? ?? 04 74 ?? 8a e3 83 c6 01 8a 46 ff eb ??";
 
+const ESI_TEXT_PTR_OFFSET: usize = 12;
+const EDI_TEXT_OBJECT_OFFSET: usize = 680;
+const TEXT_PTR_IN_OBJECT_OFFSET: usize = 4;
+
 fn read_c_string(ptr: usize) -> Vec<u8> {
     crate::engine::safe_read::c_string(ptr, crate::protocol::TEXT_BUFFER_SIZE)
 }
@@ -44,10 +48,12 @@ pub fn advsystem_prolog_text_fun(
     if v6 != 0 {
         return;
     }
-    let Some(v5) = crate::engine::safe_read::u32(esi.wrapping_add(12)).map(|v| v as usize) else {
+    let Some(text_ptr) =
+        crate::engine::safe_read::u32(esi.wrapping_add(ESI_TEXT_PTR_OFFSET)).map(|v| v as usize)
+    else {
         return;
     };
-    let s = read_c_string(v5);
+    let s = read_c_string(text_ptr);
     buffer.assign_bytes(&s);
 }
 
@@ -87,16 +93,16 @@ pub(crate) fn advsystem_prolog_embed_callback(
     if v6 != 0 {
         return None;
     }
-    let v5 = crate::engine::safe_read::u32(esi.wrapping_add(12))? as usize;
-    if v5 == 0 {
+    let text_ptr = crate::engine::safe_read::u32(esi.wrapping_add(ESI_TEXT_PTR_OFFSET))? as usize;
+    if text_ptr == 0 {
         return None;
     }
-    let origin = read_c_string(v5);
+    let origin = read_c_string(text_ptr);
     if origin.is_empty() {
         return None;
     }
     let bytes = advsystem_prolog_rebuild(translated, origin.len());
-    Some(EmbedWrite::in_place(v5, bytes))
+    Some(EmbedWrite::in_place(text_ptr, bytes))
 }
 
 pub fn advsystem_text_text_fun(
@@ -121,17 +127,21 @@ pub fn advsystem_text_text_fun(
     if v5 != 0 {
         return;
     }
-    let Some(ptr1) = crate::engine::safe_read::u32(edi.wrapping_add(680)).map(|v| v as usize)
+    let Some(text_object) =
+        crate::engine::safe_read::u32(edi.wrapping_add(EDI_TEXT_OBJECT_OFFSET)).map(|v| v as usize)
     else {
         return;
     };
-    if ptr1 == 0 {
+    if text_object == 0 {
         return;
     }
-    let Some(v4) = crate::engine::safe_read::u32(ptr1.wrapping_add(4)).map(|v| v as usize) else {
+    let Some(text_ptr) =
+        crate::engine::safe_read::u32(text_object.wrapping_add(TEXT_PTR_IN_OBJECT_OFFSET))
+            .map(|v| v as usize)
+    else {
         return;
     };
-    let s = read_c_string(v4);
+    let s = read_c_string(text_ptr);
     buffer.assign_bytes(&s);
 }
 
@@ -182,15 +192,18 @@ pub(crate) fn advsystem_text_embed_callback(
     if v5 != 0 {
         return None;
     }
-    let ptr1 = crate::engine::safe_read::u32(edi.wrapping_add(680))? as usize;
-    if ptr1 == 0 {
+    let text_object =
+        crate::engine::safe_read::u32(edi.wrapping_add(EDI_TEXT_OBJECT_OFFSET))? as usize;
+    if text_object == 0 {
         return None;
     }
-    let v4 = crate::engine::safe_read::u32(ptr1.wrapping_add(4))? as usize;
-    if v4 == 0 {
+    let text_ptr =
+        crate::engine::safe_read::u32(text_object.wrapping_add(TEXT_PTR_IN_OBJECT_OFFSET))?
+            as usize;
+    if text_ptr == 0 {
         return None;
     }
-    let origin = read_c_string(v4);
+    let origin = read_c_string(text_ptr);
     if origin.is_empty() {
         return None;
     }
@@ -199,7 +212,7 @@ pub(crate) fn advsystem_text_embed_callback(
         .map(|mut guard| std::mem::replace(&mut *guard, false))
         .unwrap_or(false);
     let bytes = advsystem_text_rebuild(translated, hasl, origin.len());
-    Some(EmbedWrite::in_place(v4, bytes))
+    Some(EmbedWrite::in_place(text_ptr, bytes))
 }
 
 impl HookConfig {

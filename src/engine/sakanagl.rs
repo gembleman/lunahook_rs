@@ -101,19 +101,20 @@ pub(crate) fn sakanagl_embed_callback(
         return None;
     }
 
-    let usable = translated.len() - (translated.len() % 4);
+    const UTF32_UNIT_BYTES: usize = 4;
+    let usable = translated.len() - (translated.len() % UTF32_UNIT_BYTES);
     let text_len = translated[..usable]
-        .as_chunks::<4>()
+        .as_chunks::<UTF32_UNIT_BYTES>()
         .0
         .iter()
         .position(|unit| unit.iter().all(|&byte| byte == 0))
-        .map_or(usable, |index| index * 4);
+        .map_or(usable, |index| index * UTF32_UNIT_BYTES);
     let text = &translated[..text_len];
-    let element_count = text.len() / 4;
+    let element_count = text.len() / UTF32_UNIT_BYTES;
 
-    let mut buffer = Vec::with_capacity(text.len() + 4);
+    let mut buffer = Vec::with_capacity(text.len() + UTF32_UNIT_BYTES);
     buffer.extend_from_slice(text);
-    buffer.extend_from_slice(&[0, 0, 0, 0]);
+    buffer.extend_from_slice(&[0; UTF32_UNIT_BYTES]);
 
     Some(EmbedWrite {
         ops: vec![

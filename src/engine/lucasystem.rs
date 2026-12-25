@@ -53,6 +53,10 @@ static LANG_SPLIT_OFFSETS: LazyLock<Mutex<BTreeMap<usize, i32>>> =
 
 const LANGSPLIT_WINDOW: usize = 0x500;
 
+const LANGSPLIT_LATER_CMP_IMM: u8 = 0x03;
+
+const LANGSPLIT_EARLIER_CMP_IMM: u8 = 0x02;
+
 pub fn find_langsplit(range: &ScanRange, addr: usize) -> i32 {
     let Some(start) = addr.checked_sub(range.base) else {
         return 0;
@@ -63,7 +67,7 @@ pub fn find_langsplit(range: &ScanRange, addr: usize) -> i32 {
     let Some(window) = range.bytes.get(start..end) else {
         return 0;
     };
-    let mut langsplit = [0x83, 0xb8, XX, XX, 0x00, 0x00, 0x03];
+    let mut langsplit = [0x83, 0xb8, XX, XX, 0x00, 0x00, LANGSPLIT_LATER_CMP_IMM];
     let Some(first) = pattern(&langsplit).find(window) else {
         return 0;
     };
@@ -71,7 +75,7 @@ pub fn find_langsplit(range: &ScanRange, addr: usize) -> i32 {
         .try_into()
         .expect("패턴이 4바이트 disp를 덮는다");
     langsplit[2..6].copy_from_slice(&disp);
-    langsplit[6] = 0x02;
+    langsplit[6] = LANGSPLIT_EARLIER_CMP_IMM;
     if pattern(&langsplit).find(&window[..first]).is_none() {
         return 0;
     }

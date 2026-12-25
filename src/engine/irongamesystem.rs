@@ -53,23 +53,30 @@ impl HookConfig {
 fn irongamesystem_trigger(context: &mut DynamicHookContext<'_>) -> TriggerOutcome {
     #[cfg(target_arch = "x86")]
     {
+        const CALL_OPCODE: u8 = 0xe8;
+        const CALL_LEN: usize = 5;
+        const ENTRY_OFFSET_IN_FRAME: usize = 4;
         let ebp = context.hook().ebp;
         let Some(frame) = crate::engine::safe_read::u32(ebp) else {
             return TriggerOutcome::Miss;
         };
-        let Some(entry) = crate::engine::safe_read::u32((frame as usize).wrapping_add(4)) else {
-            return TriggerOutcome::Miss;
-        };
-        let Some(offset) =
-            crate::engine::safe_read::find_byte(entry as usize, 0xe8, CALL_SCAN_LIMIT)
+        let Some(entry) =
+            crate::engine::safe_read::u32((frame as usize).wrapping_add(ENTRY_OFFSET_IN_FRAME))
         else {
             return TriggerOutcome::Miss;
         };
-        let i = (entry as usize).wrapping_add(offset);
-        let Some(rel) = crate::engine::safe_read::u32(i.wrapping_add(1)) else {
+        let Some(offset) =
+            crate::engine::safe_read::find_byte(entry as usize, CALL_OPCODE, CALL_SCAN_LIMIT)
+        else {
             return TriggerOutcome::Miss;
         };
-        let target = i.wrapping_add(5).wrapping_add(rel as usize);
+        let call_address = (entry as usize).wrapping_add(offset);
+        let Some(rel) = crate::engine::safe_read::u32(call_address.wrapping_add(1)) else {
+            return TriggerOutcome::Miss;
+        };
+        let target = call_address
+            .wrapping_add(CALL_LEN)
+            .wrapping_add(rel as usize);
         context.install(HookCandidate {
             address: target,
             config: HookConfig::irongamesystem_glyph_trigger(),

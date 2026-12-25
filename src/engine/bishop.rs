@@ -19,19 +19,21 @@ pub const BISHOP1_SIG: &str =
 
 pub const BISHOP2_EMBED_SIG: &str = "53 8B 5C 24 0C 56 8B F7 E8 ?? ?? ?? ?? D9 EE DD 9F ?? ?? ?? ?? 8B C3 DB 44 24 0C 8D 50 02 DD 9F ?? ?? ?? ?? 66 8B 08 83 C0 02 66 85 C9";
 
-static BISHOP_FLAG: Mutex<Vec<u16>> = Mutex::new(Vec::new());
+const ESCAPE_PREFIX_UNITS: usize = 2;
+
+static BISHOP_ESCAPE_PREFIX: Mutex<Vec<u16>> = Mutex::new(Vec::new());
 
 pub fn bishop_filter(buffer: &mut FilterBuffer, _hp: &HookParam) {
     let units = buffer.as_utf16();
     let rest: Vec<u16> = if units.first() == Some(&(b'\\' as u16)) {
-        let take = units.len().min(2);
-        let flag = units[..take].to_vec();
-        if let Ok(mut guard) = BISHOP_FLAG.lock() {
-            *guard = flag;
+        let prefix_len = units.len().min(ESCAPE_PREFIX_UNITS);
+        let prefix = units[..prefix_len].to_vec();
+        if let Ok(mut guard) = BISHOP_ESCAPE_PREFIX.lock() {
+            *guard = prefix;
         }
-        units[take..].to_vec()
+        units[prefix_len..].to_vec()
     } else {
-        if let Ok(mut guard) = BISHOP_FLAG.lock() {
+        if let Ok(mut guard) = BISHOP_ESCAPE_PREFIX.lock() {
             guard.clear();
         }
         units.into_owned()
@@ -46,11 +48,11 @@ pub(crate) fn bishop_embed_callback(
     translated: &[u8],
 ) -> Option<EmbedWrite> {
     let slot_address = context.stack_slot_address(2)?;
-    let flag = BISHOP_FLAG
+    let prefix = BISHOP_ESCAPE_PREFIX
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .clone();
-    let mut units = flag;
+    let mut units = prefix;
     units.extend(crate::engine::willplus_x86::translated_utf16(translated));
     let bytes = crate::engine::willplus_x86::utf16_null_terminated_bytes(&units);
     Some(EmbedWrite::memory(slot_address, bytes))

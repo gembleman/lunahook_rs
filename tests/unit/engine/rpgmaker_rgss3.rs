@@ -662,7 +662,7 @@ fn choice_hook_before_fills_buffer_and_sets_other_role() {
     let mut split = None;
     rgss3_choice_hook_before(&context, &HookParam::default(), &mut buffer, &mut split);
     assert_eq!(buffer.as_bytes(), utf16_bytes("こんにちは"));
-    assert_eq!(split, Some(RGSS3_CHOICE_ROLE_OTHER));
+    assert_eq!(split, Some(RGSS3_ROLE_OTHER));
 }
 
 #[test]
@@ -686,7 +686,7 @@ fn choice_hook_before_sets_role_even_when_argument_invalid() {
     let mut split = None;
     rgss3_choice_hook_before(&context, &HookParam::default(), &mut buffer, &mut split);
     assert!(buffer.as_bytes().is_empty());
-    assert_eq!(split, Some(RGSS3_CHOICE_ROLE_OTHER));
+    assert_eq!(split, Some(RGSS3_ROLE_OTHER));
 }
 
 #[test]
@@ -902,7 +902,7 @@ fn other_hook_before_fills_buffer_and_sets_other_role_when_choice_absent() {
     let mut buffer = FilterBuffer::default();
     let mut split = None;
     rgss3_other_hook_before(&context, &HookParam::default(), &mut buffer, &mut split);
-    assert_eq!(split, Some(RGSS3_CHOICE_ROLE_OTHER));
+    assert_eq!(split, Some(RGSS3_ROLE_OTHER));
     assert_eq!(buffer.as_bytes(), utf16_bytes("こんにちは"));
 
     reset_rgss3_state();
@@ -918,7 +918,7 @@ fn other_hook_before_skips_null_or_empty_text() {
     let mut buffer = FilterBuffer::default();
     let mut split = None;
     rgss3_other_hook_before(&context, &HookParam::default(), &mut buffer, &mut split);
-    assert_eq!(split, Some(RGSS3_CHOICE_ROLE_OTHER));
+    assert_eq!(split, Some(RGSS3_ROLE_OTHER));
     assert!(buffer.as_bytes().is_empty());
 
     let empty = wide_null_terminated("");
@@ -959,7 +959,7 @@ fn other_hook_before_skips_when_retaddr_inside_choice_function() {
     let mut buffer = FilterBuffer::default();
     let mut split = None;
     rgss3_other_hook_before(&context, &HookParam::default(), &mut buffer, &mut split);
-    assert_eq!(split, Some(RGSS3_CHOICE_ROLE_OTHER));
+    assert_eq!(split, Some(RGSS3_ROLE_OTHER));
     assert!(buffer.as_bytes().is_empty());
 
     reset_rgss3_state();

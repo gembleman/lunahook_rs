@@ -389,6 +389,18 @@ pub fn str_replace_bytes(s: &[u8], old: &[u8], new: &[u8]) -> Vec<u8> {
     str_replace_units(s, old, new)
 }
 
+pub(crate) fn str_replace_shiftjis(s: &[u8], old: &[u8], new: &[u8]) -> Vec<u8> {
+    let widen = |bytes: &[u8]| {
+        let mut characters = Vec::new();
+        widen_shiftjis_into(bytes, &mut characters);
+        characters
+    };
+    let replaced = str_replace_units(&widen(s), &widen(old), &widen(new));
+    let mut out = Vec::new();
+    narrow_shiftjis_into(&replaced, &mut out);
+    out
+}
+
 pub fn str_replace_utf16(s: &[u16], old: &[u16], new: &[u16]) -> Vec<u16> {
     str_replace_units(s, old, new)
 }

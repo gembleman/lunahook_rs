@@ -80,13 +80,16 @@ fn filter_converts_literal_backslash_n_to_newline() {
     let hp = HookParam::default();
     let run = |input: &[u8]| {
         let mut buf = FilterBuffer::from_bytes(input);
+        buf.set_shiftjis(true);
         gss_filter(&mut buf, &hp);
         buf.into_bytes()
     };
     assert_eq!(run(b"a\nb\n\nc"), b"a\nb\n\nc");
     assert_eq!(run(b"plain"), b"plain");
     assert_eq!(run(b"a\nb"), b"a\nb");
-    assert_eq!(run(b"a\\nb"), b"a\\nb");
+    assert_eq!(run(b"a\\nb"), b"a\nb");
+    assert_eq!(run(b"\x95\x5cn"), b"\x95\x5cn");
+    assert_eq!(run(b"\x95\x5c\\n"), b"\x95\x5c\n");
     assert_eq!(run(b"\x82\xa0\n\x82\xa2"), b"\x82\xa0\n\x82\xa2");
     assert!(run(b"").is_empty());
 }

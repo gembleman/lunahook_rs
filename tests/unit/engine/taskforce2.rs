@@ -110,9 +110,9 @@ fn discover_embed_taskforce_offsets_to_call_opcode() {
 fn taskforce2_embed_text_fun_sets_buffer_and_other_role() {
     let text = b"hello\0";
     let mut slots = [0usize; 13];
-    slots[1] = 0x1000;
-    slots[2] = text.as_ptr() as usize;
-    slots[12] = 0;
+    slots[CAPACITY_STACK_SLOT] = 0x1000;
+    slots[SOURCE_TEXT_STACK_SLOT] = text.as_ptr() as usize;
+    slots[SCENARIO_TEXT_STACK_SLOT] = 0;
     let context = context_with_stack(slots.as_mut_ptr());
 
     let mut buffer = FilterBuffer::from_bytes(b"");
@@ -126,9 +126,9 @@ fn taskforce2_embed_text_fun_sets_buffer_and_other_role() {
 fn taskforce2_embed_text_fun_sets_scenario_role_when_matches_slot12() {
     let text = b"hello\0";
     let mut slots = [0usize; 13];
-    slots[1] = 0x1000;
-    slots[2] = text.as_ptr() as usize;
-    slots[12] = text.as_ptr() as usize;
+    slots[CAPACITY_STACK_SLOT] = 0x1000;
+    slots[SOURCE_TEXT_STACK_SLOT] = text.as_ptr() as usize;
+    slots[SCENARIO_TEXT_STACK_SLOT] = text.as_ptr() as usize;
     let context = context_with_stack(slots.as_mut_ptr());
 
     let mut buffer = FilterBuffer::from_bytes(b"");
@@ -142,8 +142,8 @@ fn taskforce2_embed_text_fun_sets_scenario_role_when_matches_slot12() {
 fn taskforce2_embed_text_fun_skips_when_capacity_not_positive() {
     let text = b"hello\0";
     let mut slots = [0usize; 13];
-    slots[1] = 0;
-    slots[2] = text.as_ptr() as usize;
+    slots[CAPACITY_STACK_SLOT] = 0;
+    slots[SOURCE_TEXT_STACK_SLOT] = text.as_ptr() as usize;
     let context = context_with_stack(slots.as_mut_ptr());
 
     let mut buffer = FilterBuffer::from_bytes(b"sentinel");
@@ -157,8 +157,8 @@ fn taskforce2_embed_text_fun_skips_when_capacity_not_positive() {
 fn taskforce2_embed_text_fun_skips_when_text_is_empty() {
     let text = b"\0";
     let mut slots = [0usize; 13];
-    slots[1] = 0x1000;
-    slots[2] = text.as_ptr() as usize;
+    slots[CAPACITY_STACK_SLOT] = 0x1000;
+    slots[SOURCE_TEXT_STACK_SLOT] = text.as_ptr() as usize;
     let context = context_with_stack(slots.as_mut_ptr());
 
     let mut buffer = FilterBuffer::from_bytes(b"sentinel");
@@ -171,7 +171,7 @@ fn taskforce2_embed_text_fun_skips_when_text_is_empty() {
 #[test]
 fn taskforce2_embed_callback_writes_translated_text_when_under_capacity() {
     let mut slots = [0usize; 3];
-    slots[1] = 0x1000;
+    slots[CAPACITY_STACK_SLOT] = 0x1000;
     let context = context_with_stack(slots.as_mut_ptr());
 
     let write =
@@ -190,7 +190,7 @@ fn taskforce2_embed_callback_writes_translated_text_when_under_capacity() {
 #[test]
 fn taskforce2_embed_callback_truncates_to_capacity_minus_one() {
     let mut slots = [0usize; 3];
-    slots[1] = 4;
+    slots[CAPACITY_STACK_SLOT] = 4;
     let context = context_with_stack(slots.as_mut_ptr());
 
     let write = taskforce2_embed_callback(&HookConfig::embed_taskforce(), &context, b"abcdef\0")

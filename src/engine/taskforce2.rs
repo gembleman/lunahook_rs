@@ -20,6 +20,10 @@ const SIG_T2: &str = "8A 07 89 7D ?? 84 C0 0F";
 const SIG_EMBED: &str = "8D BE A8 02 00 00 68 00 10 00 00 57 E8";
 const EMBED_ADDR_OFFSET: usize = 12;
 
+const CAPACITY_STACK_SLOT: usize = 1;
+const SOURCE_TEXT_STACK_SLOT: usize = 2;
+const SCENARIO_TEXT_STACK_SLOT: usize = 12;
+
 pub fn taskforce2_filter(buffer: &mut FilterBuffer, _hp: &HookParam) {
     all_ascii_filter_bytes(buffer);
 }
@@ -33,8 +37,8 @@ pub fn taskforce2_embed_text_fun(
     const SCENARIO_ROLE: usize = 1;
     const OTHER_ROLE: usize = 3;
 
-    let capacity = unsafe { context.read_stack_slot(1) }.unwrap_or(0) as i32;
-    let text_addr = unsafe { context.read_stack_slot(2) }.unwrap_or(0);
+    let capacity = unsafe { context.read_stack_slot(CAPACITY_STACK_SLOT) }.unwrap_or(0) as i32;
+    let text_addr = unsafe { context.read_stack_slot(SOURCE_TEXT_STACK_SLOT) }.unwrap_or(0);
     if capacity <= 0 || text_addr == 0 {
         return;
     }
@@ -42,7 +46,7 @@ pub fn taskforce2_embed_text_fun(
         return;
     }
 
-    let scenario_addr = unsafe { context.read_stack_slot(12) }.unwrap_or(0);
+    let scenario_addr = unsafe { context.read_stack_slot(SCENARIO_TEXT_STACK_SLOT) }.unwrap_or(0);
     *split = Some(if text_addr == scenario_addr {
         SCENARIO_ROLE
     } else {
@@ -58,8 +62,8 @@ pub(crate) fn taskforce2_embed_callback(
     context: &HookContext,
     translated: &[u8],
 ) -> Option<EmbedWrite> {
-    let slot_address = context.stack_slot_address(2)?;
-    let capacity = unsafe { context.read_stack_slot(1) }? as i32;
+    let slot_address = context.stack_slot_address(SOURCE_TEXT_STACK_SLOT)?;
+    let capacity = unsafe { context.read_stack_slot(CAPACITY_STACK_SLOT) }? as i32;
 
     let translated = translated
         .iter()

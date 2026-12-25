@@ -11,6 +11,11 @@ fn place_near_call(bytes: &mut [u8], base: usize, call_offset: usize, target: us
     bytes[call_offset + 1..call_offset + 5].copy_from_slice(&rel.to_le_bytes());
 }
 
+const SCENARIO_FLAG: usize = ARG_OFFS;
+const NAME_FLAG: usize = ARG_NAME_OFFS;
+const SCENARIO_TEXT: usize = ARG_OFFS + ARG_TEXT_OFFS;
+const NAME_TEXT: usize = ARG_NAME_OFFS + ARG_TEXT_OFFS;
+
 fn alloc_low_committed(size: usize) -> usize {
     use windows_sys::Win32::System::Memory::{
         MEM_COMMIT, MEM_RESERVE, PAGE_READWRITE, VirtualAlloc,
@@ -392,11 +397,11 @@ fn malunohuanzhe_text_fun_and_embed_callback_round_trip() {
     } as usize;
     assert_ne!(a2, 0);
 
-    let text_union_addr = a2 + 12;
+    let text_union_addr = a2 + TEXT_UNION_OFFSET_IN_ARG;
     let text = b"hi\0";
     unsafe { std::ptr::copy_nonoverlapping(text.as_ptr(), text_union_addr as *mut u8, text.len()) };
-    unsafe { *((text_union_addr + 0x10) as *mut u32) = 2 };
-    unsafe { *((text_union_addr + 0x14) as *mut u32) = 2 };
+    unsafe { *((text_union_addr + TEXT_UNION_SIZE_OFFSET) as *mut u32) = 2 };
+    unsafe { *((text_union_addr + TEXT_UNION_CAPACITY_OFFSET) as *mut u32) = 2 };
 
     let mut stack = [0usize; 2];
     stack[1] = a2;
@@ -529,9 +534,9 @@ fn embed_elf_scenario_branch_saves_pointer_and_restores_on_after_hook() {
     assert!(scene_text <= u32::MAX as usize);
 
     unsafe {
-        *((arg + 0x14) as *mut u32) = 0;
-        *((arg + 0x28) as *mut u32) = 1;
-        *((arg + 0x20) as *mut u32) = scene_text as u32;
+        *((arg + SCENARIO_FLAG) as *mut u32) = 0;
+        *((arg + NAME_FLAG) as *mut u32) = 1;
+        *((arg + SCENARIO_TEXT) as *mut u32) = scene_text as u32;
     }
     let text = b"hello\0";
     unsafe { std::ptr::copy_nonoverlapping(text.as_ptr(), scene_text as *mut u8, text.len()) };
@@ -547,7 +552,7 @@ fn embed_elf_scenario_branch_saves_pointer_and_restores_on_after_hook() {
     assert_eq!(buffer.as_bytes(), b"hello");
     assert_eq!(split, Some(1));
 
-    let text_field_addr = arg + 0x20;
+    let text_field_addr = arg + SCENARIO_TEXT;
     let original_field = crate::engine::safe_read::bytes(text_field_addr, 4).unwrap();
 
     let write = embed_elf_embed_callback(&HookConfig::embed_elf_before(), &context, b"yo\0")
@@ -595,7 +600,7 @@ fn embed_elf_scenario_branch_saves_pointer_and_restores_on_after_hook() {
 #[test]
 fn embed_elf_scenario_branch_skips_when_text_pointer_unreadable() {
     let mut arg_buf = [0u8; 0x30];
-    arg_buf[0x20..0x24].copy_from_slice(&4u32.to_le_bytes());
+    arg_buf[SCENARIO_TEXT..SCENARIO_TEXT + 4].copy_from_slice(&4u32.to_le_bytes());
     let arg = arg_buf.as_mut_ptr() as usize;
 
     let mut stack = [0usize; 1];
@@ -614,8 +619,8 @@ fn embed_elf_scenario_branch_skips_when_text_pointer_unreadable() {
 #[test]
 fn embed_elf_name_branch_writes_in_place_with_zero_padding() {
     let mut arg_buf = [0u8; 0x40];
-    arg_buf[0x14..0x18].copy_from_slice(&1u32.to_le_bytes());
-    arg_buf[0x34..0x3a].copy_from_slice(b"Alice\0");
+    arg_buf[SCENARIO_FLAG..SCENARIO_FLAG + 4].copy_from_slice(&1u32.to_le_bytes());
+    arg_buf[NAME_TEXT..NAME_TEXT + 6].copy_from_slice(b"Alice\0");
     let arg = arg_buf.as_mut_ptr() as usize;
 
     let mut stack = [0usize; 1];
@@ -629,7 +634,7 @@ fn embed_elf_name_branch_writes_in_place_with_zero_padding() {
     assert_eq!(buffer.as_bytes(), b"Alice");
     assert_eq!(split, Some(2));
 
-    let name_text_addr = arg + 0x34;
+    let name_text_addr = arg + NAME_TEXT;
 
     let write = embed_elf_embed_callback(&HookConfig::embed_elf_before(), &context, b"Bo\0")
         .expect("embed result");
@@ -656,8 +661,8 @@ fn embed_elf_name_branch_writes_in_place_with_zero_padding() {
 #[test]
 fn embed_elf_returns_nothing_when_both_flags_nonzero() {
     let mut arg_buf = [0u8; 0x40];
-    arg_buf[0x14..0x18].copy_from_slice(&1u32.to_le_bytes());
-    arg_buf[0x28..0x2c].copy_from_slice(&1u32.to_le_bytes());
+    arg_buf[SCENARIO_FLAG..SCENARIO_FLAG + 4].copy_from_slice(&1u32.to_le_bytes());
+    arg_buf[NAME_FLAG..NAME_FLAG + 4].copy_from_slice(&1u32.to_le_bytes());
     let arg = arg_buf.as_mut_ptr() as usize;
 
     let mut stack = [0usize; 1];
@@ -1297,12 +1302,12 @@ fn hyakki_success_shadows_ai6win_in_chain_order() {
     assert!(candidates.iter().all(|c| c.config.name != "elf7"));
 }
 
-fn elf3_sig_bytes(modrm: u8, check1: u8) -> [u8; 6] {
-    [0x83, modrm, 0x14, 0x10, 0x72, check1]
+fn elf3_sig_bytes(modrm: u8, jump_distance: u8) -> [u8; 6] {
+    [0x83, modrm, 0x14, 0x10, 0x72, jump_distance]
 }
 
 #[test]
-fn elf3_selects_register_config_per_modrm_and_skips_invalid_check1() {
+fn elf3_selects_register_config_per_modrm_and_skips_invalid_jump_distance() {
     let base = 0x00400000usize;
     let mut bytes = vec![0x90u8; 0x200];
 
@@ -1317,8 +1322,8 @@ fn elf3_selects_register_config_per_modrm_and_skips_invalid_check1() {
         (0x80, 0x00, 0x04),
         (0x90, 0x7a, 0x05),
     ];
-    for (offset, modrm, check1) in placements {
-        bytes[offset..offset + 6].copy_from_slice(&elf3_sig_bytes(modrm, check1));
+    for (offset, modrm, jump_distance) in placements {
+        bytes[offset..offset + 6].copy_from_slice(&elf3_sig_bytes(modrm, jump_distance));
     }
     let range = executable(bytes, base);
     let input = ScanEvidence::new(Architecture::X86, vec![range]);
@@ -1408,8 +1413,8 @@ fn elf3_text_fun_edx_reads_text_union_from_edx() {
 
     let text = b"hi\0";
     unsafe { std::ptr::copy_nonoverlapping(text.as_ptr(), text_union_addr as *mut u8, text.len()) };
-    unsafe { *((text_union_addr + 0x10) as *mut u32) = 2 };
-    unsafe { *((text_union_addr + 0x14) as *mut u32) = 2 };
+    unsafe { *((text_union_addr + TEXT_UNION_SIZE_OFFSET) as *mut u32) = 2 };
+    unsafe { *((text_union_addr + TEXT_UNION_CAPACITY_OFFSET) as *mut u32) = 2 };
 
     let mut context: crate::context::HookContext = unsafe { std::mem::zeroed() };
     #[cfg(target_arch = "x86")]

@@ -33,6 +33,14 @@ const MALIE_SCENARIO_ROLE: usize = 1;
 const MALIE_NAME_ROLE: usize = 2;
 const MALIE_OTHER_ROLE: usize = 3;
 
+const MARKUP_ESCAPE: u16 = 0x7;
+const MARKUP_RUBY: u16 = 0x1;
+const MARKUP_SHORT_PAUSE: u16 = 0x4;
+const MARKUP_PAUSE: u16 = 0x6;
+const MARKUP_VOICE: u16 = 0x8;
+const RUBY_READING_SEPARATOR: u16 = 0xa;
+const IDEOGRAPHIC_SPACE: u16 = 0x3000;
+
 fn malie_all_ascii(text: &[u16], maxsize: usize) -> bool {
     for &unit in text.iter().take(maxsize) {
         if unit == 0 {
@@ -47,7 +55,7 @@ fn malie_all_ascii(text: &[u16], maxsize: usize) -> bool {
 
 fn malie_rtrim(text: &[u16]) -> usize {
     let mut size = text.len();
-    while size > 0 && (text[size - 1] <= 32 || text[size - 1] == 0x3000) {
+    while size > 0 && (text[size - 1] <= 32 || text[size - 1] == IDEOGRAPHIC_SPACE) {
         size -= 1;
     }
     size
@@ -64,11 +72,11 @@ fn malie_parse_text_size(text: &[u16]) -> usize {
         }
         if cur == 0 {
             skip_null = false;
-        } else if cur == 0x7 {
+        } else if cur == MARKUP_ESCAPE {
             match text.get(i + 1).copied() {
-                Some(0x1) => skip_null = true,
-                Some(0x8) => return count,
-                Some(0x6) => return count + 2,
+                Some(MARKUP_RUBY) => skip_null = true,
+                Some(MARKUP_VOICE) => return count,
+                Some(MARKUP_PAUSE) => return count + 2,
                 _ => {}
             }
         }
@@ -79,7 +87,7 @@ fn malie_parse_text_size(text: &[u16]) -> usize {
 }
 
 fn malie_parse_text_data(text: &[u16]) -> Vec<u16> {
-    if !text.contains(&0x7) {
+    if !text.contains(&MARKUP_ESCAPE) {
         let end = text
             .iter()
             .position(|&unit| unit == 0)
@@ -93,14 +101,13 @@ fn malie_parse_text_data(text: &[u16]) -> Vec<u16> {
         if cur == 0 {
             break;
         }
-        if cur == 0x7 {
+        if cur == MARKUP_ESCAPE {
             match text.get(i + 1).copied() {
-                Some(0x1) => {
+                Some(MARKUP_RUBY) => {
                     let start = i + 2;
-                    let Some(rel) = text
-                        .get(start..)
-                        .and_then(|rest| rest.iter().position(|&unit| unit == 0xa))
-                    else {
+                    let Some(rel) = text.get(start..).and_then(|rest| {
+                        rest.iter().position(|&unit| unit == RUBY_READING_SEPARATOR)
+                    }) else {
                         return Vec::new();
                     };
                     let p = start + rel;
@@ -116,8 +123,8 @@ fn malie_parse_text_data(text: &[u16]) -> Vec<u16> {
                     i = p + len + 1;
                     continue;
                 }
-                Some(0x8) => return ret,
-                Some(0x6) => {
+                Some(MARKUP_VOICE) => return ret,
+                Some(MARKUP_PAUSE) => {
                     if let Some(pair) = text.get(i..i + 2) {
                         ret.extend_from_slice(pair);
                     }
@@ -136,7 +143,7 @@ fn malie_filter_text_data(data: &mut Vec<u16>) {
     let mut out = Vec::with_capacity(data.len());
     let mut i = 0usize;
     while i < data.len() {
-        if data[i] == 0x7 && data.get(i + 1) == Some(&0x4) {
+        if data[i] == MARKUP_ESCAPE && data.get(i + 1) == Some(&MARKUP_SHORT_PAUSE) {
             i += 2;
         } else {
             out.push(data[i]);
@@ -147,11 +154,11 @@ fn malie_filter_text_data(data: &mut Vec<u16>) {
 }
 
 fn malie_replace_marker_with_zero(data: &mut Vec<u16>) {
-    const MARKER: [u16; 3] = [0x5b, 0x30, 0x5d];
+    const ZERO_UNIT_MARKER: [u16; 3] = [0x5b, 0x30, 0x5d];
     let mut out = Vec::with_capacity(data.len());
     let mut i = 0usize;
     while i < data.len() {
-        if data.get(i..i + 3) == Some(MARKER.as_slice()) {
+        if data.get(i..i + 3) == Some(ZERO_UNIT_MARKER.as_slice()) {
             out.push(0);
             i += 3;
         } else {
@@ -178,7 +185,7 @@ fn malie_for_each_segment(text: &[u16], mut on_segment: impl FnMut(MalieSegment)
         let mut cursor = pos;
         let mut voice_prefix = Vec::new();
 
-        if text.get(cursor) == Some(&0x7) && text.get(cursor + 1) == Some(&0x8) {
+        if text.get(cursor) == Some(&MARKUP_ESCAPE) && text.get(cursor + 1) == Some(&MARKUP_VOICE) {
             let Some(rest) = text.get(cursor..) else {
                 return true;
             };
@@ -240,7 +247,7 @@ pub fn malie_scenario_text_fun(
     if text.is_empty() || text[0] == 0 {
         return;
     }
-    let starts_with_voice = text[0] == 0x7 && text.get(1) == Some(&0x8);
+    let starts_with_voice = text[0] == MARKUP_ESCAPE && text.get(1) == Some(&MARKUP_VOICE);
     if !starts_with_voice && malie_all_ascii(&text, MALIE_ALL_ASCII_DEFAULT_MAX) {
         return;
     }
@@ -272,7 +279,7 @@ pub(crate) fn malie_scenario_embed_callback(
     if text.is_empty() || text[0] == 0 {
         return None;
     }
-    let starts_with_voice = text[0] == 0x7 && text.get(1) == Some(&0x8);
+    let starts_with_voice = text[0] == MARKUP_ESCAPE && text.get(1) == Some(&MARKUP_VOICE);
     if !starts_with_voice && malie_all_ascii(&text, MALIE_ALL_ASCII_DEFAULT_MAX) {
         return None;
     }
@@ -309,8 +316,10 @@ pub(crate) fn malie_scenario_embed_callback(
     for unit in &out {
         bytes.extend_from_slice(&unit.to_le_bytes());
     }
-    bytes.extend_from_slice(&[0, 0, 0, 0, 0]);
-    bytes.push(0);
+    const UPSTREAM_ZERO_PADDING: [u8; 5] = [0; 5];
+    const NUL_TERMINATOR: u8 = 0;
+    bytes.extend_from_slice(&UPSTREAM_ZERO_PADDING);
+    bytes.push(NUL_TERMINATOR);
 
     let slot_address = context.stack_slot_address(1)?;
     Some(EmbedWrite::memory(slot_address, bytes))

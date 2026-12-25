@@ -583,9 +583,10 @@ pub(crate) fn python2_embed_callback(
     }
     #[cfg(target_arch = "x86")]
     {
+        const FORMAT_ARG_STACK_OFFSET: usize = 4;
         Some(EmbedWrite {
             ops: vec![EmbedOp::InPlace {
-                address: context.stack as usize + 4,
+                address: context.stack as usize + FORMAT_ARG_STACK_OFFSET,
                 bytes: object.to_ne_bytes().to_vec(),
             }],
         })

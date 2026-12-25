@@ -184,7 +184,8 @@ pub fn groover2_text_fun(
     if raw[..probe_len].iter().all(|&byte| byte <= 0x7f) {
         return;
     }
-    let Some(decoded) = crate::install::decode_ansi(932, &raw) else {
+    const CP932: u32 = 932;
+    let Some(decoded) = crate::install::decode_ansi(CP932, &raw) else {
         return;
     };
     let mut units: Vec<u16> = decoded.encode_utf16().collect();

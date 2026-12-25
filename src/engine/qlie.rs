@@ -152,11 +152,20 @@ const EMBED_QLIE_ALIGN_STEP: usize = 1;
 
 const EMBED_QLIE_ARG_MAX_SIZE: usize = 64 * 1024;
 
+const LENGTH_PREFIX_LEN: usize = 4;
+
+const END_TAG_NONE: u8 = 0;
+const END_TAG_N: u8 = 1;
+const END_TAG_C: u8 = 2;
+
+const SJIS_NAME_OPEN_BRACKET: &[u8] = b"\x81\x79";
+const SJIS_NAME_CLOSE_BRACKET: &[u8] = b"\x81\x7a";
+
 fn qlie_read_text_argument(edx: usize) -> Option<(usize, Vec<u8>)> {
     if edx == 0 {
         return None;
     }
-    let size_addr = edx.checked_sub(4)?;
+    let size_addr = edx.checked_sub(LENGTH_PREFIX_LEN)?;
     let size = crate::engine::safe_read::u32(size_addr)? as usize;
     if size == 0 || size > EMBED_QLIE_ARG_MAX_SIZE {
         return None;
@@ -213,9 +222,9 @@ static QLIE_EMBED_STATE: Mutex<Option<QlieEmbedState>> = Mutex::new(None);
 #[cfg(test)]
 pub(crate) static QLIE_EMBED_STATE_TEST_LOCK: Mutex<()> = Mutex::new(());
 
-const QLIE_SKIP_AAA: &[u8] = b"\x82\xa0\x82\xa0\x82\xa0\x82\xa0\x82\xa0";
+const QLIE_SKIP_FIVE_A_KANA: &[u8] = b"\x82\xa0\x82\xa0\x82\xa0\x82\xa0\x82\xa0";
 
-const QLIE_SKIP_NAMAE: &[u8] = b"\x96\xbc\x91\x4f";
+const QLIE_SKIP_NAME_LABEL: &[u8] = b"\x96\xbc\x91\x4f";
 
 pub fn qlie_embed_text_fun(
     context: &HookContext,
@@ -244,7 +253,7 @@ pub fn qlie_embed_text_fun(
         return;
     }
 
-    if find_subslice_nul(&text, QLIE_SKIP_AAA).is_some() {
+    if find_subslice_nul(&text, QLIE_SKIP_FIVE_A_KANA).is_some() {
         return;
     }
 
@@ -257,26 +266,25 @@ pub fn qlie_embed_text_fun(
 
     let mut role = QlieTextRole::Scenario;
 
-    let mut endtype = 0u8;
+    let mut endtype = END_TAG_NONE;
     if let Some(window) = text.get(trim_offset..trim_offset + trim_len) {
         if window.len() > 3 && &window[window.len() - 3..] == b"[n]" {
-            endtype = 1;
+            endtype = END_TAG_N;
             trim_len -= 3;
         } else if window.len() > 3 && &window[window.len() - 3..] == b"[c]" {
-            endtype = 2;
+            endtype = END_TAG_C;
             trim_len -= 3;
         }
     }
 
-    if trim_len > 4
+    let name_brackets_len = SJIS_NAME_OPEN_BRACKET.len() + SJIS_NAME_CLOSE_BRACKET.len();
+    if trim_len > name_brackets_len
         && let Some(window) = text.get(trim_offset..trim_offset + trim_len)
-        && window[0] == 0x81
-        && window[1] == 0x79
-        && window[window.len() - 2] == 0x81
-        && window[window.len() - 1] == 0x7a
+        && window.starts_with(SJIS_NAME_OPEN_BRACKET)
+        && window.ends_with(SJIS_NAME_CLOSE_BRACKET)
     {
-        trim_offset += 2;
-        trim_len -= 4;
+        trim_offset += SJIS_NAME_OPEN_BRACKET.len();
+        trim_len -= name_brackets_len;
         if role == QlieTextRole::Scenario {
             role = QlieTextRole::Name;
         }
@@ -286,8 +294,8 @@ pub fn qlie_embed_text_fun(
         return;
     };
 
-    if final_text.len() <= QLIE_SKIP_NAMAE.len()
-        && *final_text == QLIE_SKIP_NAMAE[..final_text.len()]
+    if final_text.len() <= QLIE_SKIP_NAME_LABEL.len()
+        && *final_text == QLIE_SKIP_NAME_LABEL[..final_text.len()]
     {
         return;
     }
@@ -346,8 +354,8 @@ pub(crate) fn qlie_embed_callback(
     body.extend_from_slice(translated);
     body.extend_from_slice(suffix);
     match state.endtype {
-        1 => body.extend_from_slice(b"[n]"),
-        2 => body.extend_from_slice(b"[c]"),
+        END_TAG_N => body.extend_from_slice(b"[n]"),
+        END_TAG_C => body.extend_from_slice(b"[c]"),
         _ => {}
     }
 
@@ -356,7 +364,11 @@ pub(crate) fn qlie_embed_callback(
     buffer.extend_from_slice(&body);
     buffer.push(0);
 
-    Some(EmbedWrite::register_at(Register::Edx, buffer, 4))
+    Some(EmbedWrite::register_at(
+        Register::Edx,
+        buffer,
+        LENGTH_PREFIX_LEN,
+    ))
 }
 
 impl HookConfig {

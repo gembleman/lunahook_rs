@@ -51,6 +51,8 @@ const SCENARIO_BYTES2: &str = "83 E0 0C 83 F8 04 75 07 D9 EE";
 
 const SCENARIO_TEXT_MAX: usize = 4096;
 
+const SCENARIO_CALLER_CODE: u32 = 0x5010_458b;
+
 const SCENARIO_ROLE_SCENARIO: usize = 1;
 const SCENARIO_ROLE_OTHER: usize = 3;
 
@@ -97,7 +99,7 @@ pub fn lunasoft_embed_text_fun(
     }
 
     let retaddr = unsafe { context.read_stack_slot(0) }.unwrap_or(0);
-    let role = if crate::engine::safe_read::u32(retaddr) == Some(0x5010_458b) {
+    let role = if crate::engine::safe_read::u32(retaddr) == Some(SCENARIO_CALLER_CODE) {
         SCENARIO_ROLE_SCENARIO
     } else {
         SCENARIO_ROLE_OTHER

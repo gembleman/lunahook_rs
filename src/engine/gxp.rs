@@ -94,16 +94,23 @@ impl HookConfig {
     }
 }
 
+const NEAR_CALL_LEN: usize = 5;
+
 fn is_bad_text(units: &[u16]) -> bool {
+    const ASCII_MAX: u16 = 127;
+    const FULLWIDTH_LOW_LINE: u16 = 0xff3f;
     match (units.first(), units.last()) {
-        (Some(&first), Some(&last)) => first <= 127 || last <= 127 || units.contains(&0xff3f),
+        (Some(&first), Some(&last)) => {
+            first <= ASCII_MAX || last <= ASCII_MAX || units.contains(&FULLWIDTH_LOW_LINE)
+        }
         _ => true,
     }
 }
 
 fn gxp1_object_address(context: &HookContext) -> Option<usize> {
     let arg1 = unsafe { context.read_stack_slot(0) }?;
-    arg1.checked_add(4)
+    const TEXT_UNION_OFFSET_IN_ARG1: usize = 4;
+    arg1.checked_add(TEXT_UNION_OFFSET_IN_ARG1)
 }
 
 fn gxp2_object_address(context: &HookContext) -> Option<usize> {
@@ -254,7 +261,8 @@ fn strategy_gxp2_plain(input: &dyn ScanInput) -> DiscoveryResult {
 }
 
 fn gxp1_retaddr_ok(range: &ScanRange, addr: usize) -> bool {
-    let Some(retaddr) = addr.checked_add(5) else {
+    const MOV_CL_FROM_ESP_0C: &[u8] = &[0x8a, 0x4c, 0x24, 0x0c];
+    let Some(retaddr) = addr.checked_add(NEAR_CALL_LEN) else {
         return false;
     };
     let Some(idx) = retaddr.checked_sub(range.base) else {
@@ -263,11 +271,12 @@ fn gxp1_retaddr_ok(range: &ScanRange, addr: usize) -> bool {
     let Some(end) = idx.checked_add(4) else {
         return false;
     };
-    matches!(range.bytes.get(idx..end), Some([0x8a, 0x4c, 0x24, 0x0c]))
+    range.bytes.get(idx..end) == Some(MOV_CL_FROM_ESP_0C)
 }
 
 fn gxp2_retaddr_ok(range: &ScanRange, addr: usize) -> bool {
-    let Some(retaddr) = addr.checked_add(5) else {
+    const MOV_AL_FROM_EBP_DISP8: &[u8] = &[0x8a, 0x45];
+    let Some(retaddr) = addr.checked_add(NEAR_CALL_LEN) else {
         return false;
     };
     let Some(idx) = retaddr.checked_sub(range.base) else {
@@ -276,7 +285,7 @@ fn gxp2_retaddr_ok(range: &ScanRange, addr: usize) -> bool {
     let Some(end) = idx.checked_add(2) else {
         return false;
     };
-    matches!(range.bytes.get(idx..end), Some([0x8a, 0x45]))
+    range.bytes.get(idx..end) == Some(MOV_AL_FROM_EBP_DISP8)
 }
 
 fn embed_gxp_candidates(
@@ -289,7 +298,7 @@ fn embed_gxp_candidates(
     let mut candidates = Vec::new();
     iter_near_call_address(range, Architecture::X86, func_addr, 0, 0, |addr| {
         if retaddr_ok(range, addr)
-            && let Some(after_addr) = addr.checked_add(5)
+            && let Some(after_addr) = addr.checked_add(NEAR_CALL_LEN)
         {
             candidates.push(HookCandidate {
                 address: addr,

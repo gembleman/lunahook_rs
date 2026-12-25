@@ -586,17 +586,18 @@ fn try_attach_renpy(
     _io: &Arc<dyn PipeIo>,
     evidence: &ExportEvidence,
 ) -> bool {
-    let python2_f1 = install_python2_format_hook(session, evidence);
+    let python2_format_hooked = install_python2_format_hook(session, evidence);
 
     let hookrenpy_ok = attach_hookrenpy(session, evidence);
 
-    let python3_f1 = if !python2_f1 && Architecture::host() == Architecture::X64 {
-        install_python3_format_hook(session, evidence)
-    } else {
-        false
-    };
+    let python3_format_hooked =
+        if !python2_format_hooked && Architecture::host() == Architecture::X64 {
+            install_python3_format_hook(session, evidence)
+        } else {
+            false
+        };
 
-    python2_f1 || hookrenpy_ok || python3_f1
+    python2_format_hooked || hookrenpy_ok || python3_format_hooked
 }
 
 fn attach_hookrenpy(session: &HostSession, evidence: &ExportEvidence) -> bool {

@@ -35,6 +35,18 @@ pub const SILKYS_ADABANA_SIG: &str = "ba 00 01 00 00 c7 45 08 14 20 00 00 8d 49 
 
 pub const SILKYS5_SIG: &str = "ff d0 8b 0f 8b f0 68 80 00 00 00 68 80 00 00 00 6a 00 8b 11 6a 00";
 
+const TEXT_UNION_OFFSET: usize = 4;
+const ROLE_SCENARIO: usize = 1;
+const ROLE_NAME: usize = 2;
+
+fn role_split(name_argument: usize) -> usize {
+    if name_argument == 0 {
+        ROLE_SCENARIO
+    } else {
+        ROLE_NAME
+    }
+}
+
 fn read_bytes(ptr: usize, len: usize) -> Vec<u8> {
     crate::engine::safe_read::bytes(ptr, len).unwrap_or_default()
 }
@@ -62,7 +74,8 @@ pub fn silkys_text_fun(
 
     const SHORT_TEXT_CAPACITY: usize = 0x10;
     let long_text = if size >= SHORT_TEXT_CAPACITY {
-        let text_addr = crate::engine::safe_read::u32(arg1.wrapping_add(4)).unwrap_or(0) as usize;
+        let text_addr = crate::engine::safe_read::u32(arg1.wrapping_add(TEXT_UNION_OFFSET))
+            .unwrap_or(0) as usize;
         if text_addr == 0 {
             None
         } else {
@@ -71,11 +84,15 @@ pub fn silkys_text_fun(
     } else {
         None
     };
-    let bytes = long_text
-        .unwrap_or_else(|| read_bytes(arg1.wrapping_add(4), size.min(SHORT_TEXT_CAPACITY)));
+    let bytes = long_text.unwrap_or_else(|| {
+        read_bytes(
+            arg1.wrapping_add(TEXT_UNION_OFFSET),
+            size.min(SHORT_TEXT_CAPACITY),
+        )
+    });
     if !bytes.is_empty() {
         buffer.assign_bytes(&bytes);
-        *split = Some(if arg2 == 0 { 1 } else { 2 });
+        *split = Some(role_split(arg2));
     }
 }
 
@@ -105,7 +122,7 @@ fn read_text_union_a(object_address: usize) -> Option<Vec<u8>> {
 
 fn silkys_embed_object_address(context: &HookContext) -> Option<usize> {
     let arg1 = unsafe { context.read_stack_slot(0) }?;
-    arg1.checked_add(4)
+    arg1.checked_add(TEXT_UNION_OFFSET)
 }
 
 pub fn silkys_embed_hook_before(
@@ -122,7 +139,7 @@ pub fn silkys_embed_hook_before(
     };
 
     let arg2 = unsafe { context.read_stack_slot(1) }.unwrap_or(0);
-    *split = Some(if arg2 == 0 { 1 } else { 2 });
+    *split = Some(role_split(arg2));
     buffer.assign_bytes(&bytes);
 }
 

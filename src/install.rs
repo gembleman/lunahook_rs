@@ -882,13 +882,13 @@ fn read_run(
             .min(crate::engine::safe_read::bytes_to_page_end(cursor));
         let chunk = reader.read(cursor, take)?;
 
-        let scanned = run.len() / unit * unit;
+        let scanned_whole_units = run.len() / unit * unit;
         run.extend_from_slice(&chunk);
-        if let Some(index) = run[scanned..]
+        if let Some(index) = run[scanned_whole_units..]
             .chunks_exact(unit)
             .position(|unit_bytes| unit_bytes.iter().all(|&byte| byte == 0))
         {
-            run.truncate(scanned + index * unit);
+            run.truncate(scanned_whole_units + index * unit);
             return Some(run);
         }
         cursor = cursor.wrapping_add(take);

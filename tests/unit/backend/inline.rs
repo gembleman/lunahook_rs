@@ -148,16 +148,19 @@ fn code_padding_accepts_only_a_single_repeated_filler_byte() {
 fn stolen_flow_marks_ret_and_outward_jmp_as_function_end() {
     const TARGET: usize = 0x40_0000;
 
+    const RET: &[u8] = &[0xc3];
+    const JMP_OUT_OF_PATCH: &[u8] = &[0xeb, 0x20];
+    const PUSH_EBP: &[u8] = &[0x55];
     assert!(matches!(
-        classify_stolen(&decode_one(&[0xc3], TARGET), TARGET, 5),
+        classify_stolen(&decode_one(RET, TARGET), TARGET, 5),
         StolenFlow::Terminates
     ));
     assert!(matches!(
-        classify_stolen(&decode_one(&[0xeb, 0x20], TARGET), TARGET, 5),
+        classify_stolen(&decode_one(JMP_OUT_OF_PATCH, TARGET), TARGET, 5),
         StolenFlow::Terminates
     ));
     assert!(matches!(
-        classify_stolen(&decode_one(&[0x55], TARGET), TARGET, 5),
+        classify_stolen(&decode_one(PUSH_EBP, TARGET), TARGET, 5),
         StolenFlow::Continue
     ));
 }
@@ -165,7 +168,8 @@ fn stolen_flow_marks_ret_and_outward_jmp_as_function_end() {
 #[test]
 fn stolen_flow_reports_a_branch_back_into_the_patch_area() {
     const TARGET: usize = 0x40_0000;
-    let instruction = decode_one(&[0xeb, 0xfb], TARGET + 3);
+    const JMP_BACK_TO_TARGET: &[u8] = &[0xeb, 0xfb];
+    let instruction = decode_one(JMP_BACK_TO_TARGET, TARGET + 3);
     let StolenFlow::Internal(dest) = classify_stolen(&instruction, TARGET, 5) else {
         panic!("패치 영역 안으로 되돌아오는 분기여야 한다");
     };
@@ -175,12 +179,14 @@ fn stolen_flow_reports_a_branch_back_into_the_patch_area() {
 #[test]
 fn stolen_flow_rejects_a_loop_leaving_the_patch_area() {
     const TARGET: usize = 0x40_0000;
+    const LOOP_OUT_OF_PATCH: &[u8] = &[0xe2, 0x20];
+    const JECXZ_OUT_OF_PATCH: &[u8] = &[0xe3, 0x20];
     assert!(matches!(
-        classify_stolen(&decode_one(&[0xe2, 0x20], TARGET), TARGET, 5),
+        classify_stolen(&decode_one(LOOP_OUT_OF_PATCH, TARGET), TARGET, 5),
         StolenFlow::Unsupported
     ));
     assert!(matches!(
-        classify_stolen(&decode_one(&[0xe3, 0x20], TARGET), TARGET, 5),
+        classify_stolen(&decode_one(JECXZ_OUT_OF_PATCH, TARGET), TARGET, 5),
         StolenFlow::Unsupported
     ));
 }

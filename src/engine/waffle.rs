@@ -101,7 +101,9 @@ fn read_text_union_a(ptr: usize) -> Vec<u8> {
 }
 
 fn waffle5_object_address(context: &HookContext) -> usize {
-    crate::engine::safe_read::u32((context.stack as usize).wrapping_add(4)).unwrap_or(0) as usize
+    const SECOND_STACK_SLOT_OFFSET: usize = 4;
+    crate::engine::safe_read::u32((context.stack as usize).wrapping_add(SECOND_STACK_SLOT_OFFSET))
+        .unwrap_or(0) as usize
 }
 
 fn waffle5_text_fun(
@@ -267,17 +269,22 @@ fn scenario_read_u32_at(range: &ScanRange, addr: usize) -> Option<u32> {
 }
 
 fn scenario_hook_role(range: &ScanRange, addr: usize) -> Option<ScenarioRole> {
+    const SCENARIO_MARKER_BYTES_BEFORE_CALL: usize = 8;
+    const SCENARIO_MARKER: u32 = 0x248c_8d50;
+    const NAME_MARKER_BYTES_BEFORE_CALL: usize = 11;
+    const NAME_MARKER_MASK: u32 = 0x00ff_ffff;
+    const NAME_MARKER: u32 = 0x0024_84c7;
     if let Some(value) = addr
-        .checked_sub(8)
+        .checked_sub(SCENARIO_MARKER_BYTES_BEFORE_CALL)
         .and_then(|a| scenario_read_u32_at(range, a))
-        && value == 0x248c_8d50
+        && value == SCENARIO_MARKER
     {
         return Some(ScenarioRole::Scenario);
     }
     if let Some(value) = addr
-        .checked_sub(11)
+        .checked_sub(NAME_MARKER_BYTES_BEFORE_CALL)
         .and_then(|a| scenario_read_u32_at(range, a))
-        && value & 0x00ff_ffff == 0x0024_84c7
+        && value & NAME_MARKER_MASK == NAME_MARKER
     {
         return Some(ScenarioRole::Name);
     }
@@ -286,7 +293,8 @@ fn scenario_hook_role(range: &ScanRange, addr: usize) -> Option<ScenarioRole> {
 
 fn scenario_object_address(context: &HookContext) -> Option<usize> {
     let arg1 = unsafe { context.read_stack_slot(0) }?;
-    arg1.checked_add(4)
+    const TEXT_UNION_OFFSET_IN_ARG1: usize = 4;
+    arg1.checked_add(TEXT_UNION_OFFSET_IN_ARG1)
 }
 
 fn scenario_read_text_union_a(object_address: usize) -> Option<Vec<u8>> {
@@ -408,6 +416,7 @@ fn scenario_hook_candidates(input: &dyn ScanInput) -> Vec<HookCandidate> {
             continue;
         };
 
+        const NEAR_CALL_LEN: usize = 5;
         let mut candidates = Vec::new();
         iter_near_call_address(range, Architecture::X86, func_addr, 0, 0, |addr| {
             let name = match scenario_hook_role(range, addr) {
@@ -415,7 +424,7 @@ fn scenario_hook_candidates(input: &dyn ScanInput) -> Vec<HookCandidate> {
                 Some(ScenarioRole::Name) => "EmbedWaffle_name",
                 None => return true,
             };
-            if let Some(after_addr) = addr.checked_add(5) {
+            if let Some(after_addr) = addr.checked_add(NEAR_CALL_LEN) {
                 candidates.push(HookCandidate {
                     address: addr,
                     config: embed_waffle_before(name),
@@ -518,10 +527,10 @@ pub fn waffle_x86(input: &dyn ScanInput) -> Vec<HookCandidate> {
         }
     }
 
-    const TAIL_STRATEGIES: [fn(&dyn ScanInput) -> Vec<HookCandidate>; 4] =
+    const FALLBACK_STRATEGIES: [fn(&dyn ScanInput) -> Vec<HookCandidate>; 4] =
         [waffle8, fantacyfhd, waffle6, silklip];
     if out.is_empty() {
-        for strategy in TAIL_STRATEGIES {
+        for strategy in FALLBACK_STRATEGIES {
             out = strategy(input);
             if !out.is_empty() {
                 break;
@@ -623,18 +632,20 @@ fn waffle_dynamic_trigger_config() -> HookConfig {
 #[cfg(target_arch = "x86")]
 fn waffle_push_handler_offsets(bytes: &[u8], handler: u32) -> impl Iterator<Item = usize> + '_ {
     const SKIP_HEADER: usize = 0x1000;
+    const PUSH_IMM32_OPCODE: u8 = 0x68;
     let needle = handler.to_le_bytes();
     let limit = bytes.len().saturating_sub(4);
     (SKIP_HEADER.max(1)..limit).filter(move |&idx| {
-        bytes[idx - 1] == 0x68 && bytes.get(idx..idx + 4) == Some(needle.as_slice())
+        bytes[idx - 1] == PUSH_IMM32_OPCODE && bytes.get(idx..idx + 4) == Some(needle.as_slice())
     })
 }
 
 #[cfg(target_arch = "x86")]
 fn waffle_find_push_handler(range: &ScanRange, handler: u32) -> Option<usize> {
+    const HANDLER_FUNCTION_SEARCH: usize = 0x40;
     for idx in waffle_push_handler_offsets(&range.bytes, handler) {
         let addr = range.base.checked_add(idx)?;
-        if let Some(func) = find_enclosing_aligned_function(range, addr, 0x40) {
+        if let Some(func) = find_enclosing_aligned_function(range, addr, HANDLER_FUNCTION_SEARCH) {
             return Some(func);
         }
     }
@@ -661,7 +672,8 @@ fn live_main_module_range() -> Option<ScanRange> {
 fn waffle_dynamic_trigger(context: &mut DynamicHookContext<'_>) -> TriggerOutcome {
     #[cfg(target_arch = "x86")]
     {
-        let Some(node) = super::seh_chain::select_live_seh_game_node(4) else {
+        const GAME_SEH_NODE_ORDINAL: usize = 4;
+        let Some(node) = super::seh_chain::select_live_seh_game_node(GAME_SEH_NODE_ORDINAL) else {
             return TriggerOutcome::Miss;
         };
         let Some(range) = live_main_module_range() else {

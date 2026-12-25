@@ -124,10 +124,11 @@ fn godot4_emit(
 #[cfg(target_arch = "x86_64")]
 fn godot4_read_input(context: &HookContext) -> Option<(usize, Vec<u32>)> {
     let text = crate::engine::safe_read::usize(context.r8)?;
-    if text < 8 {
+    const LENGTH_PREFIX_SIZE: usize = 8;
+    if text < LENGTH_PREFIX_SIZE {
         return None;
     }
-    let len = crate::engine::safe_read::usize(text - 8)?;
+    let len = crate::engine::safe_read::usize(text - LENGTH_PREFIX_SIZE)?;
     if len == 0 || len > crate::protocol::TEXT_BUFFER_SIZE / 4 {
         return None;
     }

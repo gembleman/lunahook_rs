@@ -226,7 +226,7 @@ fn modern_scenario_ignores_the_changing_engine_buffer() {
     let current = glyph.as_mut_ptr() as usize;
     let mut argument = vec![0u8; 0x16c];
     argument[0x160..0x164].copy_from_slice(&(cumulative_pointer as u32).to_le_bytes());
-    argument[0x168..0x16c].copy_from_slice(&0u32.to_le_bytes());
+    argument[MODERN_SCRIPT_CURSOR..MODERN_LINE_ORIGIN].copy_from_slice(&0u32.to_le_bytes());
     let mut stack = [0usize; 4];
     stack[2] = current;
     stack[3] = 2;

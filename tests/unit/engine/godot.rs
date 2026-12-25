@@ -142,14 +142,17 @@ fn godot_x64_text_fun_validates_length_before_emitting() {
 }
 
 fn godot4_code_bytes() -> Vec<u8> {
+    const FUNCTION_START: usize = 0x50;
+    const LEA: usize = 0x70;
+    const ANCHOR: usize = 0x180;
     let mut bytes = vec![0x41u8; 0x200];
-    bytes[0x40..0x50].fill(0xcc);
+    bytes[0x40..FUNCTION_START].fill(0xcc);
     let lea_addr = 0x1070usize;
     let string_addr = 0x1180usize;
     let disp = (string_addr - (lea_addr + 7)) as u32;
-    bytes[0x70..0x73].copy_from_slice(&[0x48, 0x8d, 0x15]);
-    bytes[0x73..0x77].copy_from_slice(&disp.to_le_bytes());
-    bytes[0x180..0x180 + GODOT4_TEXT_SERVER_ANCHOR.len()]
+    bytes[LEA..LEA + 3].copy_from_slice(&[0x48, 0x8d, 0x15]);
+    bytes[LEA + 3..LEA + 7].copy_from_slice(&disp.to_le_bytes());
+    bytes[ANCHOR..ANCHOR + GODOT4_TEXT_SERVER_ANCHOR.len()]
         .copy_from_slice(GODOT4_TEXT_SERVER_ANCHOR);
     bytes
 }

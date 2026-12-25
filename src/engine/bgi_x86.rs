@@ -100,6 +100,11 @@ pub(crate) fn bgi_embed_callback(
 const ROLE_SCENARIO: usize = 1;
 const ROLE_NAME: usize = 2;
 
+const INT3_INT3: u16 = 0xcccc;
+const HISTORY_RETURN_CODE: u16 = 0x7d83;
+const CALL_REL32: u8 = 0xe8;
+const PUSH_EBP: u8 = 0x55;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum BgiHookType {
     Type1,
@@ -132,7 +137,7 @@ fn bgi_hook_before(
         BgiHookType::Type3 => match arg_flag {
             Some(1) => {
                 if retaddr.and_then(|addr| crate::engine::safe_read::u16(addr.wrapping_add(8)))
-                    == Some(0xcccc)
+                    == Some(INT3_INT3)
                 {
                     *split = Some(ROLE_SCENARIO);
                 }
@@ -142,9 +147,9 @@ fn bgi_hook_before(
                 let s9 = unsafe { context.read_stack_slot(9) };
                 let s8 = unsafe { context.read_stack_slot(8) };
                 let s7 = unsafe { context.read_stack_slot(7) };
-                if (s10 == Some(0x00ff_ffff) && s7 == Some(1))
-                    || (s10 == Some(0) && s9 == Some(0) && s8 == Some(0))
-                {
+                let old_bgi2_name = s10 == Some(0x00ff_ffff) && s7 == Some(1);
+                let new_bgi2_name = s10 == Some(0) && s9 == Some(0) && s8 == Some(0);
+                if old_bgi2_name || new_bgi2_name {
                     *split = Some(ROLE_NAME);
                 }
             }
@@ -153,7 +158,7 @@ fn bgi_hook_before(
         BgiHookType::Type2 => match arg_flag {
             Some(1) => {
                 if retaddr.and_then(|addr| crate::engine::safe_read::u16(addr.wrapping_add(3)))
-                    != Some(0x7d83)
+                    != Some(HISTORY_RETURN_CODE)
                 {
                     *split = Some(ROLE_SCENARIO);
                 }
@@ -435,12 +440,15 @@ fn bgi4_2(input: &dyn ScanInput) -> DiscoveryResult {
 
     let mut addrs = Vec::new();
     for xref_range in input.ranges().iter().filter(|r| r.executable) {
-        addrs.extend(find_xref_reverse_check_call_op(xref_range, func_addr, 0xe8));
+        addrs.extend(find_xref_reverse_check_call_op(
+            xref_range, func_addr, CALL_REL32,
+        ));
     }
     if addrs.len() != 1 {
         return DiscoveryResult::NoMatch;
     }
-    let Some(site) = addrs[0].checked_add(5) else {
+    const CALL_INSTRUCTION_LEN: usize = 5;
+    let Some(site) = addrs[0].checked_add(CALL_INSTRUCTION_LEN) else {
         return DiscoveryResult::NoMatch;
     };
     DiscoveryResult::Found(vec![HookCandidate {
@@ -464,10 +472,15 @@ fn bgi4_1(input: &dyn ScanInput) -> DiscoveryResult {
 }
 
 fn bgi1(input: &dyn ScanInput) -> DiscoveryResult {
+    const MODULE_HEADER_SKIP: usize = 0x1000;
+    const CMP_EAX_IMM32: u8 = 0x3d;
+    const CMP_REG_IMM32: u8 = 0x81;
+    const CMP_REG_MODRM_BASE: u8 = 0xf8;
+
     let Some(module_base) = main_module_base(input.readable_main_ranges()) else {
         return DiscoveryResult::NoMatch;
     };
-    let skip_before = module_base.saturating_add(0x1000);
+    let skip_before = module_base.saturating_add(MODULE_HEADER_SKIP);
 
     for range in input.ranges() {
         let bytes = &range.bytes;
@@ -481,13 +494,9 @@ fn bgi1(input: &dyn ScanInput) -> DiscoveryResult {
         }
 
         while i < len {
-            if bytes[i] == 0x3d {
+            if bytes[i] == CMP_EAX_IMM32 {
                 i += 1;
-                if i + 4 <= len
-                    && bytes[i] == 0xff
-                    && bytes[i + 1] == 0xff
-                    && bytes[i + 2] == 0x00
-                    && bytes[i + 3] == 0x00
+                if is_imm32_0xffff(bytes, i)
                     && let Some(func_addr) =
                         find_enclosing_aligned_function(range, range.base + i, 0x40)
                 {
@@ -497,13 +506,12 @@ fn bgi1(input: &dyn ScanInput) -> DiscoveryResult {
                     }]);
                 }
             }
-            if i + 1 < len && bytes[i] == 0x81 && (bytes[i + 1] & 0xf8) == 0xf8 {
+            if i + 1 < len
+                && bytes[i] == CMP_REG_IMM32
+                && (bytes[i + 1] & CMP_REG_MODRM_BASE) == CMP_REG_MODRM_BASE
+            {
                 i += 2;
-                if i + 4 <= len
-                    && bytes[i] == 0xff
-                    && bytes[i + 1] == 0xff
-                    && bytes[i + 2] == 0x00
-                    && bytes[i + 3] == 0x00
+                if is_imm32_0xffff(bytes, i)
                     && let Some(func_addr) =
                         find_enclosing_aligned_function(range, range.base + i, 0x40)
                 {
@@ -519,19 +527,29 @@ fn bgi1(input: &dyn ScanInput) -> DiscoveryResult {
     DiscoveryResult::NoMatch
 }
 
+fn is_imm32_0xffff(bytes: &[u8], at: usize) -> bool {
+    bytes.get(at..at + 4) == Some(&[0xff, 0xff, 0x00, 0x00][..])
+}
+
 fn bgi2_search1(input: &dyn ScanInput) -> DiscoveryResult {
     let Some((match_addr, range)) = first_match(input, SEARCH1_SIG) else {
         return DiscoveryResult::NoMatch;
     };
+    const SUB_ESP_BACKTRACK: usize = 300;
+    const SEH_PUSH_BACKTRACK: usize = 40;
+    const SUB_ESP_IMM32: [u8; 2] = [0x81, 0xec];
+    const PUSH_MINUS_ONE: [u8; 2] = [0x6a, 0xff];
     let mut curr = match_addr - range.base;
     let mut steps = 0;
-    while steps < 300 && curr >= 2 {
-        if range.bytes[curr] == 0x81 && range.bytes[curr + 1] == 0xec {
+    while steps < SUB_ESP_BACKTRACK && curr >= 2 {
+        if range.bytes[curr] == SUB_ESP_IMM32[0] && range.bytes[curr + 1] == SUB_ESP_IMM32[1] {
             let mut seh_curr = curr;
             let mut seh_steps = 0;
             let mut target_addr = range.base + curr;
-            while seh_steps < 40 && seh_curr >= 2 {
-                if range.bytes[seh_curr] == 0x6a && range.bytes[seh_curr + 1] == 0xff {
+            while seh_steps < SEH_PUSH_BACKTRACK && seh_curr >= 2 {
+                if range.bytes[seh_curr] == PUSH_MINUS_ONE[0]
+                    && range.bytes[seh_curr + 1] == PUSH_MINUS_ONE[1]
+                {
                     target_addr = range.base + seh_curr;
                     break;
                 }
@@ -557,16 +575,13 @@ fn bgi2_tayutama(input: &dyn ScanInput) -> DiscoveryResult {
         return DiscoveryResult::NoMatch;
     };
     let head = funaddr - range.base;
-    if range.bytes.get(head) != Some(&0x55) {
+    if range.bytes.get(head) != Some(&PUSH_EBP) {
         return DiscoveryResult::NoMatch;
     }
     let delta = (funaddr as i64) - (match_addr as i64);
 
-    let text_index = if delta == -0xB1 || delta == -0xB5 {
-        3
-    } else {
-        2
-    };
+    let is_old_bgi2 = delta == -0xB1 || delta == -0xB5;
+    let text_index = if is_old_bgi2 { 3 } else { 2 };
     DiscoveryResult::Found(vec![HookCandidate {
         address: funaddr,
         config: HookConfig::embed_bgi_type3(text_index),
@@ -587,7 +602,7 @@ fn bgi2_search3(input: &dyn ScanInput) -> DiscoveryResult {
         let Some(idx) = candidate_addr.checked_sub(range.base) else {
             continue;
         };
-        if range.bytes.get(idx) == Some(&0x55) {
+        if range.bytes.get(idx) == Some(&PUSH_EBP) {
             return DiscoveryResult::Found(vec![HookCandidate {
                 address: candidate_addr,
                 config: HookConfig::embed_bgi_type3(2),
@@ -601,7 +616,8 @@ fn bgi2_search2(input: &dyn ScanInput) -> DiscoveryResult {
     let Some((match_addr, range)) = first_match(input, SEARCH2_SIG) else {
         return DiscoveryResult::NoMatch;
     };
-    let candidate_addr = match_addr as i64 + (0x34c80i64 - 0x34d31);
+    const SEARCH2_HOOK_OFFSET: i64 = 0x34c80 - 0x34d31;
+    let candidate_addr = match_addr as i64 + SEARCH2_HOOK_OFFSET;
     if candidate_addr < 0 {
         return DiscoveryResult::NoMatch;
     }
@@ -609,7 +625,7 @@ fn bgi2_search2(input: &dyn ScanInput) -> DiscoveryResult {
     let Some(idx) = candidate_addr.checked_sub(range.base) else {
         return DiscoveryResult::NoMatch;
     };
-    if range.bytes.get(idx) == Some(&0x55) {
+    if range.bytes.get(idx) == Some(&PUSH_EBP) {
         return DiscoveryResult::Found(vec![HookCandidate {
             address: candidate_addr,
             config: HookConfig::embed_bgi_type2(),
@@ -631,9 +647,12 @@ fn veryold(input: &dyn ScanInput, glyph_slot: Option<usize>) -> DiscoveryResult 
     let Some(slot) = glyph_slot else {
         return DiscoveryResult::NoMatch;
     };
+    const IAT_MOV_REG_FALLBACK: u8 = 0x11;
+    const XREF_SEARCH_RADIUS: usize = 0x1000;
+    const GATE_WINDOW: usize = 0x40;
     for range in input.ranges().iter().filter(|r| r.executable) {
         let Some(addr) = find_iat_call_or_mov(range, slot, None)
-            .or_else(|| find_iat_call_or_mov(range, slot, Some(0x11)))
+            .or_else(|| find_iat_call_or_mov(range, slot, Some(IAT_MOV_REG_FALLBACK)))
         else {
             continue;
         };
@@ -644,9 +663,9 @@ fn veryold(input: &dyn ScanInput, glyph_slot: Option<usize>) -> DiscoveryResult 
         let xrefs = find_xref_reverse_checkcallop(
             range,
             func,
-            func.saturating_sub(0x1000),
-            func.wrapping_add(0x1000),
-            0xe8,
+            func.saturating_sub(XREF_SEARCH_RADIUS),
+            func.wrapping_add(XREF_SEARCH_RADIUS),
+            CALL_REL32,
         );
         if xrefs.len() != 1 {
             continue;
@@ -658,7 +677,7 @@ fn veryold(input: &dyn ScanInput, glyph_slot: Option<usize>) -> DiscoveryResult 
         };
 
         let gate = BytePattern::must_parse(VERYOLD_GATE_SIG);
-        let floor = (xrefaddr - range.base).saturating_sub(0x40);
+        let floor = (xrefaddr - range.base).saturating_sub(GATE_WINDOW);
         let stop = xrefaddr - range.base;
         if gate.find(&range.bytes[floor..stop]).is_none() {
             continue;

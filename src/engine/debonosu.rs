@@ -67,8 +67,11 @@ pub fn debox_filter(buffer: &mut FilterBuffer, hp: &HookParam) {
     buffer.assign_bytes(&bytes);
 }
 
-static DEBONOSU_TYPE: AtomicU8 = AtomicU8::new(0);
+static DEBONOSU_TYPE: AtomicU8 = AtomicU8::new(DEBONOSU_TYPE_UNKNOWN);
 
+const ADD_ESP_OPCODE: u16 = 0xc483;
+
+const DEBONOSU_TYPE_UNKNOWN: u8 = 0;
 const DEBONOSU_TYPE_OLD: u8 = 1;
 const DEBONOSU_TYPE_NEW: u8 = 2;
 
@@ -83,9 +86,9 @@ pub fn debonosu_scenario_text_fun(
     split: &mut Option<usize>,
 ) {
     let mut kind = DEBONOSU_TYPE.load(Ordering::Acquire);
-    if kind == 0 {
+    if kind == DEBONOSU_TYPE_UNKNOWN {
         let retaddr = unsafe { context.read_stack_slot(0) }.unwrap_or(0);
-        kind = if crate::engine::safe_read::u16(retaddr) == Some(0xc483) {
+        kind = if crate::engine::safe_read::u16(retaddr) == Some(ADD_ESP_OPCODE) {
             DEBONOSU_TYPE_OLD
         } else {
             DEBONOSU_TYPE_NEW
@@ -116,7 +119,7 @@ pub(crate) fn debonosu_scenario_embed_callback(
     translated: &[u8],
 ) -> Option<EmbedWrite> {
     let kind = DEBONOSU_TYPE.load(Ordering::Acquire);
-    if kind == 0 {
+    if kind == DEBONOSU_TYPE_UNKNOWN {
         return None;
     }
 

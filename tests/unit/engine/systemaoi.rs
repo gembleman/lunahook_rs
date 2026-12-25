@@ -205,7 +205,7 @@ fn ltrim_a_skips_bracket_tag() {
 }
 
 #[test]
-fn ltrim_a_skips_tag_and_sjis_half_width_space() {
+fn ltrim_a_skips_tag_and_sjis_ideographic_space() {
     let mut bytes = ansi_bytes("<c1>");
     bytes.extend_from_slice(&[0x81, 0x40]);
     bytes.extend_from_slice(b"hello");

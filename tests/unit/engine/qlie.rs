@@ -249,7 +249,7 @@ fn embed_text_fun_skips_all_ascii_text() {
 }
 
 #[test]
-fn embed_round_trip_reattaches_name_brackets_and_endtype_tag() {
+fn embed_round_trip_reattaches_name_brackets_and_repeats_endtype_tag() {
     let _guard = QLIE_EMBED_STATE_TEST_LOCK.lock().unwrap();
     reset_qlie_embed_state();
 

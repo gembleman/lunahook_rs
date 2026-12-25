@@ -26,7 +26,7 @@ pub const GLYPH_SYMBOL: &str = "GetGlyphOutlineA";
 const RETURN_SCAN_WINDOW: usize = 0x100;
 
 #[cfg(target_arch = "x86")]
-const DYNAMIC_HOOK_GUARD_SIG: &str =
+const ENGLISH_CLANNAD_FALSE_POSITIVE_SIG: &str =
     "55 8b ec 83 ec ?? a1 ?? ?? ?? ?? 33 c5 89 45 fc 8b 45 08 53 56 57 ff 35 ?? ?? ?? ?? 8b d9";
 
 const SIG_CLANNAD: &str = "81 fe 5c 81 00 00 74 10 81 fe 9f 84 00 00 74 08 81 fe aa 84 00 00 75 ??";
@@ -176,27 +176,32 @@ fn reallive_dynamic_hook_trigger(context: &mut DynamicHookContext<'_>) -> Trigge
         let Some(entry) = crate::engine::safe_read::u32(ebp.wrapping_add(4)) else {
             return TriggerOutcome::Miss;
         };
-        let i = entry as usize;
-        let guard = BytePattern::must_parse(DYNAMIC_HOOK_GUARD_SIG);
-        let low = i.saturating_sub(RETURN_SCAN_WINDOW + 3);
-        let high = i.saturating_add(8 + guard.len());
+        const SUB_ESP_IMM8: [u8; 2] = [0x83, 0xec];
+        const FRAME_PROLOGUE_UP_TO_SUB: [u8; 4] = [0x55, 0x8b, 0xec, 0x83];
+        const PUSH_EBP_MOV_LEN: usize = 3;
+        let return_address = entry as usize;
+        let guard = BytePattern::must_parse(ENGLISH_CLANNAD_FALSE_POSITIVE_SIG);
+        let low = return_address.saturating_sub(RETURN_SCAN_WINDOW + PUSH_EBP_MOV_LEN);
+        let high = return_address.saturating_add(8 + guard.len());
         let Some(range) = live_range(low, high) else {
             return TriggerOutcome::Miss;
         };
 
-        let floor = i.saturating_sub(RETURN_SCAN_WINDOW);
-        let mut j = i;
-        while j > floor {
-            let Some(idx) = j.checked_sub(range.base) else {
+        let floor = return_address.saturating_sub(RETURN_SCAN_WINDOW);
+        let mut cursor = return_address;
+        while cursor > floor {
+            let Some(idx) = cursor.checked_sub(range.base) else {
                 break;
             };
             if idx + 2 <= range.bytes.len()
-                && range.bytes[idx] == 0x83
-                && range.bytes[idx + 1] == 0xec
+                && range.bytes[idx] == SUB_ESP_IMM8[0]
+                && range.bytes[idx + 1] == SUB_ESP_IMM8[1]
             {
-                let mut hook_addr = j;
-                if idx >= 3 && range.bytes[idx - 3..idx + 1] == [0x55, 0x8b, 0xec, 0x83] {
-                    hook_addr -= 3;
+                let mut hook_addr = cursor;
+                if idx >= PUSH_EBP_MOV_LEN
+                    && range.bytes[idx - PUSH_EBP_MOV_LEN..idx + 1] == FRAME_PROLOGUE_UP_TO_SUB
+                {
+                    hook_addr -= PUSH_EBP_MOV_LEN;
                 }
                 let Some(hook_idx) = hook_addr.checked_sub(range.base) else {
                     return TriggerOutcome::Miss;
@@ -214,7 +219,7 @@ fn reallive_dynamic_hook_trigger(context: &mut DynamicHookContext<'_>) -> Trigge
                 });
                 return TriggerOutcome::Matched;
             }
-            j -= 1;
+            cursor -= 1;
         }
         TriggerOutcome::Miss
     }

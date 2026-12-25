@@ -45,23 +45,29 @@ const ARCDAT_0_9: [&str; 10] = [
     "Arc09.dat",
 ];
 
+const DROPPED_MARK: u16 = 0x00fe;
+const SKIP_SEGMENT_MARK: u16 = 0x00ff;
+
 fn wendybell_filter(buffer: &mut FilterBuffer, _hp: &HookParam) {
+    const SEGMENT_HEADER_UNITS: usize = 3;
+    const CONTROL_CHAR_LIMIT: u16 = 10;
+
     let mut wc: Vec<u16> = buffer.as_utf16().to_vec();
 
     let mut i = 0usize;
     while i + 1 < wc.len() {
-        if wc[i] == 0xff && wc[i + 1] == 0xff {
+        if wc[i] == SKIP_SEGMENT_MARK && wc[i + 1] == SKIP_SEGMENT_MARK {
             let len_field = wc.get(i + 2).copied().unwrap_or(0) as usize;
-            let remove_end = (i + 3 + len_field).min(wc.len());
+            let remove_end = (i + SEGMENT_HEADER_UNITS + len_field).min(wc.len());
             wc.drain(i..remove_end);
         } else {
             i += 1;
         }
     }
 
-    wc.retain(|&unit| unit >= 10);
+    wc.retain(|&unit| unit >= CONTROL_CHAR_LIMIT);
 
-    let wc = str_replace_utf16(&wc, &[0xfe], &[]);
+    let wc = str_replace_utf16(&wc, &[DROPPED_MARK], &[]);
     buffer.assign_utf16(&wc);
 }
 
@@ -99,7 +105,7 @@ extern "C" fn tkbl2_sink(ch: u16, retaddr: usize) {
 }
 
 fn tkbl2_filter(buffer: &mut FilterBuffer, _hp: &HookParam) {
-    char_filter_utf16(buffer, 0x00fe);
+    char_filter_utf16(buffer, DROPPED_MARK);
 }
 
 fn tkbl_text_fun(
@@ -148,8 +154,8 @@ fn tinkerbell2_filter(buffer: &mut FilterBuffer, _hp: &HookParam) {
     };
 
     let is_valid = match wc {
-        0xfe => false,
-        0xff => {
+        DROPPED_MARK => false,
+        SKIP_SEGMENT_MARK => {
             state.cnt += 1;
             false
         }
@@ -434,6 +440,9 @@ impl TinkerBellAdapter {
         candidates
     }
 
+    const PUSH_ZERO_OFFSET: usize = 6;
+    const PUSH_ZERO_OPCODE: u16 = 0x006a;
+
     fn scan_wendybell_pattern(input: &dyn ScanInput, sig: &str) -> Vec<(usize, Option<u16>)> {
         let pat = BytePattern::must_parse(sig);
         let mut out = Vec::new();
@@ -444,7 +453,7 @@ impl TinkerBellAdapter {
                 };
                 let word_at_plus6 = range
                     .bytes
-                    .get(offset + 6..offset + 8)
+                    .get(offset + Self::PUSH_ZERO_OFFSET..offset + Self::PUSH_ZERO_OFFSET + 2)
                     .map(|b| u16::from_le_bytes([b[0], b[1]]));
                 out.push((address, word_at_plus6));
             }
@@ -462,8 +471,8 @@ impl TinkerBellAdapter {
                 address,
                 config: HookConfig::wendybell(Register::Ebx),
             });
-            if word_at_plus6 == Some(0x006a)
-                && let Some(edx_address) = address.checked_add(6)
+            if word_at_plus6 == Some(Self::PUSH_ZERO_OPCODE)
+                && let Some(edx_address) = address.checked_add(Self::PUSH_ZERO_OFFSET)
             {
                 candidates.push(HookCandidate {
                     address: edx_address,

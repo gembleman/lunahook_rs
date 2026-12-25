@@ -91,6 +91,8 @@ fn suffix_start(bytes: &[u8]) -> usize {
     start
 }
 
+const TWO_FULLWIDTH_SPACES_CP932: [u8; 4] = [0x81, 0x40, 0x81, 0x40];
+
 pub(crate) fn r11_embed(context: &HookContext, translated: &[u8]) -> Option<EmbedWrite> {
     let slot_address = context.stack_slot_address(1)?;
     let origin_address = crate::engine::safe_read::usize(slot_address)?;
@@ -117,7 +119,7 @@ pub(crate) fn r11_embed(context: &HookContext, translated: &[u8]) -> Option<Embe
             break;
         }
         if byte == b' ' {
-            buffer.extend_from_slice(&[0x81, 0x40, 0x81, 0x40]);
+            buffer.extend_from_slice(&TWO_FULLWIDTH_SPACES_CP932);
         } else {
             buffer.push(byte);
         }

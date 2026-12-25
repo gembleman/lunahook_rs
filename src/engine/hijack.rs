@@ -1031,47 +1031,17 @@ pc_hook_catalog_engine!(
     }
 );
 
-impl CatalogEngine for super::sceplay::SceplayAdapter {
-    fn name(&self) -> &'static str {
-        (*self).name()
-    }
-
-    fn detect(&self, input: &dyn DetectionInput) -> DetectionResult {
-        (*self).detect(input)
-    }
-
-    fn discover_resolved(
-        &self,
-        inputs: &HijackInputs,
-        _exports: &ResolvedExports,
-    ) -> DiscoveryResult<HookCandidate> {
-        (*self).discover(&inputs.scan)
-    }
-
-    fn is_engine_certain(&self) -> bool {
-        (*self).is_engine_certain()
-    }
-
-    fn pc_hook_requests(
-        &self,
-        _inputs: &HijackInputs,
-        _exports: &ResolvedExports,
-        _discovered: &DiscoveryResult<HookCandidate>,
-    ) -> Vec<PcHookGroupRequest> {
+pc_hook_catalog_engine!(
+    super::sceplay::SceplayAdapter,
+    |_self_, _inputs, _exports, _discovered| {
         vec![PcHookGroupRequest::group(
             crate::pchooks::PcHookGroup::GdiGdiPlusD3dx,
         )]
-    }
-
-    fn live_trigger_requests(
-        &self,
-        _inputs: &HijackInputs,
-        _exports: &ResolvedExports,
-        _discovered: &DiscoveryResult<HookCandidate>,
-    ) -> Vec<LiveTriggerRequest> {
+    },
+    live_trigger_requests: |_self_, _inputs, _exports, _discovered| {
         vec![super::sceplay::sceplay_trigger_request()]
     }
-}
+);
 
 export_catalog_engine!(
     super::catsystem::CatSystemAdapter,

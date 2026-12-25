@@ -116,10 +116,11 @@ impl HookConfig {
 }
 
 pub fn triangle2_text_out_a_filter(buffer: &mut FilterBuffer, _hp: &HookParam) {
+    const SJIS_DOWN_TRIANGLE: &[u8] = b"\x81\xa5";
     if buffer
         .as_bytes()
         .windows(2)
-        .any(|window| window == b"\x81\xa5")
+        .any(|window| window == SJIS_DOWN_TRIANGLE)
     {
         buffer.clear();
     }
@@ -296,6 +297,7 @@ fn live_enclosing_aligned_function_strict(address: usize) -> Option<usize> {
 }
 
 fn triangle_trigger(context: &mut DynamicHookContext<'_>) -> TriggerOutcome {
+    const JMP_SHORT_OPCODE: u8 = 0xeb;
     let stack = context.hook().stack as usize;
     let Some(return_address) = crate::engine::safe_read::usize(stack) else {
         return TriggerOutcome::Miss;
@@ -303,7 +305,7 @@ fn triangle_trigger(context: &mut DynamicHookContext<'_>) -> TriggerOutcome {
     let Some(mut address) = live_enclosing_aligned_function(return_address) else {
         return TriggerOutcome::Miss;
     };
-    if crate::engine::safe_read::u8(address.wrapping_sub(2)) == Some(0xeb) {
+    if crate::engine::safe_read::u8(address.wrapping_sub(2)) == Some(JMP_SHORT_OPCODE) {
         let Some(strict_address) = live_enclosing_aligned_function_strict(return_address) else {
             return TriggerOutcome::Miss;
         };

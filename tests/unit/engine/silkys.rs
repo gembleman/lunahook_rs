@@ -263,7 +263,7 @@ fn embed_silkys_before_writes_new_text_and_after_restores_original_bytes() {
     let original = object.clone();
 
     let mut stack = [0usize; 2];
-    stack[0] = object_address.wrapping_sub(4);
+    stack[0] = object_address.wrapping_sub(TEXT_UNION_OFFSET);
     stack[1] = 0;
     let context = context_with_stack(stack.as_mut_ptr());
 
@@ -295,7 +295,7 @@ fn embed_silkys_before_reports_name_role_when_arg2_is_nonzero() {
     let object_address = object.as_mut_ptr() as usize;
 
     let mut stack = [0usize; 2];
-    stack[0] = object_address.wrapping_sub(4);
+    stack[0] = object_address.wrapping_sub(TEXT_UNION_OFFSET);
     stack[1] = 1;
     let context = context_with_stack(stack.as_mut_ptr());
 
@@ -312,7 +312,7 @@ fn embed_silkys_before_rejects_invalid_object() {
     let object_address = object.as_mut_ptr() as usize;
 
     let mut stack = [0usize; 2];
-    stack[0] = object_address.wrapping_sub(4);
+    stack[0] = object_address.wrapping_sub(TEXT_UNION_OFFSET);
     let context = context_with_stack(stack.as_mut_ptr());
 
     let mut buffer = FilterBuffer::default();

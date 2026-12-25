@@ -68,6 +68,8 @@ fn is_bad_text_rejects_ascii_edges_and_fullwidth_underscore() {
 
 #[test]
 fn embed_gxp1_discovers_call_site_matching_retaddr_check_and_skips_others() {
+    const MATCHING_CALL: usize = 0x800;
+    const OTHER_CALL: usize = 0x900;
     let base = 0x0040_0000usize;
     let mut bytes = vec![0x41u8; 0x1000];
 
@@ -77,10 +79,10 @@ fn embed_gxp1_discovers_call_site_matching_retaddr_check_and_skips_others() {
     boundary_and_sig(&mut bytes, 0x100, &sig);
     let func_addr = base + 0x100;
 
-    place_near_call(&mut bytes, base, 0x800, func_addr);
+    place_near_call(&mut bytes, base, MATCHING_CALL, func_addr);
     bytes[0x805..0x809].copy_from_slice(&[0x8a, 0x4c, 0x24, 0x0c]);
 
-    place_near_call(&mut bytes, base, 0x900, func_addr);
+    place_near_call(&mut bytes, base, OTHER_CALL, func_addr);
     bytes[0x905..0x909].copy_from_slice(&[0x90, 0x90, 0x90, 0x90]);
 
     let range = ScanRange::new(base, bytes, true).expect("range");
@@ -89,7 +91,7 @@ fn embed_gxp1_discovers_call_site_matching_retaddr_check_and_skips_others() {
     let candidates = res.candidates();
 
     assert_eq!(candidates.len(), 2);
-    assert_eq!(candidates[0].address, base + 0x800);
+    assert_eq!(candidates[0].address, base + MATCHING_CALL);
     assert_eq!(candidates[0].config.name, "EmbedGXP");
     assert_eq!(candidates[1].address, base + 0x805);
     assert_eq!(candidates[1].config.name, "EmbedGXP");
@@ -107,6 +109,8 @@ fn embed_gxp1_discovers_call_site_matching_retaddr_check_and_skips_others() {
 
 #[test]
 fn embed_gxp2_discovers_call_site_matching_retaddr_check_and_skips_others() {
+    const MATCHING_CALL: usize = 0x800;
+    const OTHER_CALL: usize = 0x900;
     let base = 0x0040_0000usize;
     let mut bytes = vec![0x41u8; 0x1000];
 
@@ -114,10 +118,10 @@ fn embed_gxp2_discovers_call_site_matching_retaddr_check_and_skips_others() {
     boundary_and_sig(&mut bytes, 0x100, &sig);
     let func_addr = base + 0x100;
 
-    place_near_call(&mut bytes, base, 0x800, func_addr);
+    place_near_call(&mut bytes, base, MATCHING_CALL, func_addr);
     bytes[0x805..0x807].copy_from_slice(&[0x8a, 0x45]);
 
-    place_near_call(&mut bytes, base, 0x900, func_addr);
+    place_near_call(&mut bytes, base, OTHER_CALL, func_addr);
     bytes[0x905..0x907].copy_from_slice(&[0x90, 0x90]);
 
     let range = ScanRange::new(base, bytes, true).expect("range");
@@ -126,7 +130,7 @@ fn embed_gxp2_discovers_call_site_matching_retaddr_check_and_skips_others() {
     let candidates = res.candidates();
 
     assert_eq!(candidates.len(), 2);
-    assert_eq!(candidates[0].address, base + 0x800);
+    assert_eq!(candidates[0].address, base + MATCHING_CALL);
     assert_eq!(candidates[0].config.name, "EmbedGXP2");
     assert_eq!(candidates[1].address, base + 0x805);
     assert_eq!(candidates[1].config.name, "EmbedGXP2");

@@ -8,9 +8,8 @@ use super::{
     ScanInput,
 };
 use crate::discovery::BytePattern;
-use crate::filters::FilterBuffer;
+use crate::filters::{FilterBuffer, string_replacer_bytes};
 use crate::params::{HookParam, HookType};
-use crate::stringutils::str_replace_bytes;
 
 const SIG: &str = "8B 54 24 0C 53 55 56 8B 74 24 1C 57 66 8B 3D ?? ?? ?? ?? 0F B7 C7 8D 0C";
 
@@ -25,8 +24,7 @@ const FILES: &[&str] = &[
 pub type DiscoveryResult = CommonDiscoveryResult<HookCandidate>;
 
 pub fn gss_filter(buffer: &mut FilterBuffer, _hp: &HookParam) {
-    let replaced = str_replace_bytes(buffer.as_bytes(), b"\n", b"\n");
-    buffer.assign_vec(replaced);
+    string_replacer_bytes(buffer, b"\\n", b"\n");
 }
 
 impl HookConfig {

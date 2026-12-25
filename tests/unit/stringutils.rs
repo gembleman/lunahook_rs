@@ -236,6 +236,18 @@ fn str_split_utf16_keeps_a_trailing_empty_token() {
 }
 
 #[test]
+fn str_replace_shiftjis_keeps_characters_whose_bytes_match_the_pattern() {
+    let removed = |text: &[u8], pattern: &[u8]| str_replace_shiftjis(text, pattern, b"");
+    assert_eq!(removed(b"\x95\x5ck\\k", b"\\k"), b"\x95\x5ck");
+    assert_eq!(removed(b"\x83\x40n@n", b"@n"), b"\x83\x40n");
+    assert_eq!(removed(b"\x82\x81@\x81\x40", b"\x81\x40"), b"\x82\x81@");
+    assert_eq!(
+        str_replace_shiftjis(b"\x95\x5cn\\n", b"\\n", b"\n"),
+        b"\x95\x5cn\n"
+    );
+}
+
+#[test]
 fn str_replace_replaces_all_non_overlapping() {
     assert_eq!(str_replace_bytes(b"a\r\nb\r\n", b"\r\n", b" "), b"a b ");
 

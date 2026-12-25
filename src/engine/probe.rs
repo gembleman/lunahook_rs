@@ -1,6 +1,7 @@
 use crate::context::HookContext;
 use crate::filters::FilterBuffer;
 use crate::params::HookParam;
+use std::ops::RangeInclusive;
 
 pub const MAX_PROBE_SLOTS: usize = 64;
 
@@ -12,21 +13,32 @@ const MAX_LINE_UNITS: usize = crate::protocol::TEXT_BUFFER_SIZE / 4;
 
 pub const DEFAULT_PROBE_DEPTH: usize = 1;
 
+const PROBE_SLOT_MASK: usize = 0xffff;
+const PROBE_DEPTH_SHIFT: u32 = 16;
+
 pub const fn pack_probe_options(slots: usize, depth: usize) -> usize {
-    (slots & 0xffff) | (depth << 16)
+    (slots & PROBE_SLOT_MASK) | (depth << PROBE_DEPTH_SHIFT)
 }
 
 const PREVIEW_UNITS: usize = 24;
 
 fn is_text_unit(unit: u16) -> bool {
-    matches!(unit,
-        0x20..=0x7e
-        | 0x2010..=0x203b
-        | 0x3000..=0x30ff
-        | 0x4e00..=0x9fff
-        | 0xac00..=0xd7a3
-        | 0xff01..=0xff9f
-    )
+    const PRINTABLE_ASCII: RangeInclusive<u16> = 0x20..=0x7e;
+    const DASHES_AND_QUOTES: RangeInclusive<u16> = 0x2010..=0x203b;
+    const CJK_PUNCTUATION_AND_KANA: RangeInclusive<u16> = 0x3000..=0x30ff;
+    const CJK_IDEOGRAPHS: RangeInclusive<u16> = 0x4e00..=0x9fff;
+    const HANGUL: RangeInclusive<u16> = 0xac00..=0xd7a3;
+    const WIDTH_FORMS: RangeInclusive<u16> = 0xff01..=0xff9f;
+    [
+        PRINTABLE_ASCII,
+        DASHES_AND_QUOTES,
+        CJK_PUNCTUATION_AND_KANA,
+        CJK_IDEOGRAPHS,
+        HANGUL,
+        WIDTH_FORMS,
+    ]
+    .iter()
+    .any(|range| range.contains(&unit))
 }
 
 fn wide_preview(address: usize) -> Option<String> {
@@ -37,7 +49,8 @@ fn wide_preview(address: usize) -> Option<String> {
     if !units.iter().all(|&unit| is_text_unit(unit)) {
         return None;
     }
-    if !units.iter().any(|&unit| unit > 0x2000) {
+    let has_non_latin = units.iter().any(|&unit| unit > 0x2000);
+    if !has_non_latin {
         return None;
     }
     Some(String::from_utf16_lossy(&units))
@@ -48,9 +61,10 @@ fn slot_text(value: usize, depth: usize) -> String {
         return format!("{value:x}");
     };
     let mut out = format!("{value:x}>{pointed:x}");
+    const DWORD_BYTES: usize = 4;
     for step in 1..depth {
         let Some(field) = value
-            .checked_add(step * 4)
+            .checked_add(step * DWORD_BYTES)
             .and_then(crate::engine::safe_read::u32)
         else {
             break;
@@ -120,7 +134,7 @@ pub fn probe_text_fun(
 }
 
 pub fn probe_slots(packed: usize) -> usize {
-    let requested = packed & 0xffff;
+    let requested = packed & PROBE_SLOT_MASK;
     if requested == 0 {
         DEFAULT_PROBE_SLOTS
     } else {
@@ -129,7 +143,7 @@ pub fn probe_slots(packed: usize) -> usize {
 }
 
 pub fn probe_depth(packed: usize) -> usize {
-    let requested = packed >> 16;
+    let requested = packed >> PROBE_DEPTH_SHIFT;
     if requested == 0 {
         DEFAULT_PROBE_DEPTH
     } else {

@@ -30,6 +30,8 @@ pub const ESL_HEAP_GET_LENGTH_SYMBOL: &str = "eslHeapGetLength";
 
 const COTOPHA_HOOK1_SIGS: [u32; 3] = [0x00ec_8b55, 0x00dc_8b53, 0x0000_a164];
 
+const INT3_PADDING_LEN: usize = 1;
+
 pub const COTOPHA_HOOK4_SIG: &str = "cc 55 8b ec 51 53 56 57 8b 7d 08 33 f6 8b d9 85 ff 74 0d";
 
 pub const COTOPHA_HOOK3_SIG: &str = "8b 75 b8 8b ce 50 c6 45 fc 01 e8";
@@ -108,6 +110,8 @@ const HOOK1_TIMESTAMP: &[u16] = &[
     0x002d, 0x003a, 0x002d, 0x002d,
 ];
 
+const SMALL_ARGUMENT_LIMIT: usize = 0x100;
+
 const MOV_ECX_EDI: u16 = 0xcf8b;
 
 const CALL_DWORD_EDX: u16 = 0x52ff;
@@ -128,11 +132,20 @@ fn stack_slot(context: &HookContext, index: usize) -> usize {
 }
 
 fn is_very_old_caller(retaddr: usize) -> bool {
-    let Some(call_site) = retaddr.checked_sub(5) else {
+    const CALL_BEFORE_RETURN: usize = 5;
+    let Some(call_site) = retaddr.checked_sub(CALL_BEFORE_RETURN) else {
         return false;
     };
     crate::engine::safe_read::u16(retaddr) == Some(MOV_ECX_EDI)
         && crate::engine::safe_read::u16(call_site) == Some(CALL_DWORD_EDX)
+}
+
+fn is_new_build_call(context: &HookContext) -> bool {
+    stack_slot(context, 2) < SMALL_ARGUMENT_LIMIT
+}
+
+fn is_old_build_call(context: &HookContext, retaddr: usize) -> bool {
+    stack_slot(context, 3) < SMALL_ARGUMENT_LIMIT || is_very_old_caller(retaddr)
 }
 
 pub fn cotopha_hook1_text_fun(
@@ -151,12 +164,12 @@ pub fn cotopha_hook1_text_fun(
     let retaddr = stack_slot(context, 0);
 
     let mut role = ROLE_OTHER;
-    if stack_slot(context, 2) < 0x100 {
+    if is_new_build_call(context) {
         role = ROLE_SCENARIO;
         if text.first() == Some(&NAME_OPEN) && text.last() == Some(&NAME_CLOSE) {
             role = ROLE_NAME;
         }
-    } else if stack_slot(context, 3) < 0x100 || is_very_old_caller(retaddr) {
+    } else if is_old_build_call(context, retaddr) {
         role = if stack_slot(context, 5) == 0 {
             ROLE_NAME
         } else {
@@ -175,10 +188,14 @@ fn attach_caller_target(context: &HookContext) -> Option<usize> {
         return None;
     }
 
-    if text_ptr == stack_slot(context, 13) {
-        Some(stack_slot(context, 12))
-    } else if text_ptr == stack_slot(context, 14) {
-        Some(stack_slot(context, 13))
+    const NEW_BUILD_TEXT_SLOT: usize = 13;
+    const NEW_BUILD_CALLER_SLOT: usize = 12;
+    const OLD_BUILD_TEXT_SLOT: usize = 14;
+    const OLD_BUILD_CALLER_SLOT: usize = 13;
+    if text_ptr == stack_slot(context, NEW_BUILD_TEXT_SLOT) {
+        Some(stack_slot(context, NEW_BUILD_CALLER_SLOT))
+    } else if text_ptr == stack_slot(context, OLD_BUILD_TEXT_SLOT) {
+        Some(stack_slot(context, OLD_BUILD_CALLER_SLOT))
     } else {
         None
     }
@@ -493,7 +510,7 @@ fn hook4(input: &dyn ScanInput) -> DiscoveryResult {
     for range in input.ranges() {
         if let Some(offset) = pattern.find(&range.bytes) {
             return DiscoveryResult::Found(vec![HookCandidate {
-                address: range.base + offset + 1,
+                address: range.base + offset + INT3_PADDING_LEN,
                 config: HookConfig::cotopha_hook4(),
             }]);
         }

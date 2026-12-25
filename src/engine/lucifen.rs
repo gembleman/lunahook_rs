@@ -172,12 +172,12 @@ fn lucifen_is_lead_byte(byte: u8) -> bool {
 }
 
 pub(crate) fn lucifen_replace_newlines(data: &[u8]) -> Vec<u8> {
-    const MARKER: &[u8] = b"\x00\x5b\x0c\x00\x00\x00\x0e\x00\x00\x00\x00\x00\x00\x00";
+    const NEWLINE_MARKER: &[u8] = b"\x00\x5b\x0c\x00\x00\x00\x0e\x00\x00\x00\x00\x00\x00\x00";
     let mut ret = Vec::with_capacity(data.len());
     let mut p = 0usize;
     while p < data.len() {
         if data[p] == b'\n' {
-            ret.extend_from_slice(MARKER);
+            ret.extend_from_slice(NEWLINE_MARKER);
             p += 1;
         } else {
             ret.push(data[p]);

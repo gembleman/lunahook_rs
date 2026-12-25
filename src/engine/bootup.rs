@@ -123,6 +123,7 @@ impl HookConfig {
 
 static BOOTUP_GDI_MODE: AtomicU8 = AtomicU8::new(0);
 
+const BOOTUP_GDI_MODE_UNDECIDED: u8 = 0;
 const BOOTUP_GDI_MODE_OLD: u8 = 1;
 const BOOTUP_GDI_MODE_NEW: u8 = 2;
 
@@ -192,9 +193,10 @@ pub fn bootup_gdi_text_fun(
     let widechar = hp.flags.contains(HookType::CODEC_UTF16);
 
     let mut mode = BOOTUP_GDI_MODE.load(Ordering::Acquire);
-    if mode == 0 {
+    if mode == BOOTUP_GDI_MODE_UNDECIDED {
         let arg2 = unsafe { context.read_stack_slot(2) }.unwrap_or(0);
-        mode = if (arg2 & 0xffff_0000) != 0 {
+        let is_new_game = (arg2 & 0xffff_0000) != 0;
+        mode = if is_new_game {
             BOOTUP_GDI_MODE_NEW
         } else {
             BOOTUP_GDI_MODE_OLD

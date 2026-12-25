@@ -1111,8 +1111,9 @@ fn live_enclosing_aligned_function(address: usize, back_range: usize) -> Option<
 }
 
 fn live_reverse_call_xrefs(target: usize) -> Vec<usize> {
-    let from = target.saturating_sub(0x100000);
-    let to = target.saturating_add(0x100000);
+    const XREF_SCAN_RADIUS: usize = 0x100000;
+    let from = target.saturating_sub(XREF_SCAN_RADIUS);
+    let to = target.saturating_add(XREF_SCAN_RADIUS);
     let Some(range) = live_range(from, to) else {
         return Vec::new();
     };

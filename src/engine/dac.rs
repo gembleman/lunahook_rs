@@ -14,7 +14,9 @@ use crate::context::HookContext;
 use crate::discovery::BytePattern;
 use crate::filters::FilterBuffer;
 use crate::params::{HookParam, HookType};
-use crate::stringutils::{end_with_bytes, start_with_bytes, str_replace_bytes, str_split_bytes};
+use crate::stringutils::{
+    end_with_bytes, start_with_bytes, str_replace_bytes, str_replace_shiftjis, str_split_bytes,
+};
 use std::collections::HashMap;
 use std::sync::Mutex;
 
@@ -57,7 +59,7 @@ pub fn dac_text_fun(
         return;
     }
     *thisthread = first.clone();
-    let mut s = str_replace_bytes(&first, b"`#`{$$lines}", b"");
+    let mut s = str_replace_shiftjis(&first, b"`#`{$$lines}", b"");
     s = str_replace_bytes(&s, b"\n", b"");
     s = str_replace_bytes(&s, b"\r", b"");
     buffer.assign_bytes(&s);

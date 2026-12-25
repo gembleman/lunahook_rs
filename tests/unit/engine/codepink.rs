@@ -5,6 +5,7 @@ use crate::engine::{DetectionEvidence, ScanEvidence, ScanRange};
 
 const CODE_BASE: usize = 0x10000;
 const DATA_BASE: usize = 0x20000;
+const JOROSIN_FUNCTION_OFFSET: usize = 0x100;
 
 fn sexfriend_bytes() -> Vec<u8> {
     let pat = BytePattern::must_parse(SEXFRIEND_SIG);
@@ -20,10 +21,11 @@ fn sexfriend_bytes() -> Vec<u8> {
 }
 
 fn code_with_push(string_addr: usize) -> Vec<u8> {
+    const PUSH_OFFSET: usize = 0x1A0;
     let mut bytes = vec![0x41; 0x400];
-    bytes[0xFC..0x100].copy_from_slice(&[0xCC; 4]);
-    bytes[0x1A0] = 0x68;
-    bytes[0x1A1..0x1A5].copy_from_slice(&(string_addr as u32).to_le_bytes());
+    bytes[JOROSIN_FUNCTION_OFFSET - 4..JOROSIN_FUNCTION_OFFSET].copy_from_slice(&[0xCC; 4]);
+    bytes[PUSH_OFFSET] = 0x68;
+    bytes[PUSH_OFFSET + 1..PUSH_OFFSET + 5].copy_from_slice(&(string_addr as u32).to_le_bytes());
     bytes
 }
 
@@ -98,7 +100,7 @@ fn discover_jorosin_hooks_enclosing_function_with_stack_slot_3() {
     match discover(jorosin_ranges()) {
         DiscoveryResult::Found(candidates) => {
             assert_eq!(candidates.len(), 1);
-            assert_eq!(candidates[0].address, CODE_BASE + 0x100);
+            assert_eq!(candidates[0].address, CODE_BASE + JOROSIN_FUNCTION_OFFSET);
             let config = candidates[0].config;
             assert_eq!(config.name, "JOROSIN");
             assert_eq!(config.hook_type, HookType::FULL_STRING);
@@ -122,7 +124,7 @@ fn discover_returns_both_hooks_in_source_order() {
             let names: Vec<_> = candidates.iter().map(|c| c.config.name).collect();
             assert_eq!(names, ["SEXFRIEND", "JOROSIN"]);
             assert_eq!(candidates[0].address, 0x30000 + 0x280);
-            assert_eq!(candidates[1].address, CODE_BASE + 0x100);
+            assert_eq!(candidates[1].address, CODE_BASE + JOROSIN_FUNCTION_OFFSET);
         }
         other => panic!("expected Found, got {other:?}"),
     }
@@ -131,7 +133,7 @@ fn discover_returns_both_hooks_in_source_order() {
 #[test]
 fn jorosin_failure_keeps_the_sexfriend_hook() {
     let mut code = code_with_push(DATA_BASE + 0x40);
-    code[0xFC..0x100].fill(0x41);
+    code[JOROSIN_FUNCTION_OFFSET - 4..JOROSIN_FUNCTION_OFFSET].fill(0x41);
     let ranges = vec![
         ScanRange::new(CODE_BASE, code, true).unwrap(),
         ScanRange::new(DATA_BASE, data_with_log(), false).unwrap(),
@@ -150,12 +152,19 @@ fn jorosin_failure_keeps_the_sexfriend_hook() {
 fn discover_is_no_match_without_signature_or_string_xref() {
     let blank = ScanRange::new(CODE_BASE, vec![0x41; 0x400], true).unwrap();
     assert_eq!(discover(vec![blank]), DiscoveryResult::NoMatch);
-    let code = ScanRange::new(CODE_BASE, vec![0x41; 0x400], true).unwrap();
+    let code_without_push = ScanRange::new(CODE_BASE, vec![0x41; 0x400], true).unwrap();
     let data = ScanRange::new(DATA_BASE, data_with_log(), false).unwrap();
-    assert_eq!(discover(vec![code, data]), DiscoveryResult::NoMatch);
-    let code = ScanRange::new(CODE_BASE, code_with_push(DATA_BASE + 0x40), false).unwrap();
+    assert_eq!(
+        discover(vec![code_without_push, data]),
+        DiscoveryResult::NoMatch
+    );
+    let non_executable_push =
+        ScanRange::new(CODE_BASE, code_with_push(DATA_BASE + 0x40), false).unwrap();
     let data = ScanRange::new(DATA_BASE, data_with_log(), false).unwrap();
-    assert_eq!(discover(vec![code, data]), DiscoveryResult::NoMatch);
+    assert_eq!(
+        discover(vec![non_executable_push, data]),
+        DiscoveryResult::NoMatch
+    );
     let wrong = ScanEvidence::new(Architecture::X64, vec![sexfriend_range(true)]);
     assert_eq!(
         CodepinkAdapter.discover(&wrong),

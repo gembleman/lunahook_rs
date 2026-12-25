@@ -185,8 +185,10 @@ fn key_pressed(vk: i32) -> bool {
     key_state_pressed(unsafe { GetKeyState(vk) })
 }
 
+const KEY_DOWN_MASK: i16 = 0x00f0;
+
 pub(crate) fn key_state_pressed(state: i16) -> bool {
-    state & 0x00f0 != 0
+    state & KEY_DOWN_MASK != 0
 }
 
 #[cfg(windows)]

@@ -4,6 +4,8 @@ const MAX_CHAIN_LEN: usize = 64;
 
 const CHAIN_END: usize = 0xFFFF_FFFF;
 
+const HANDLER_OFFSET: usize = 4;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct SehNode {
     pub node: usize,
@@ -13,10 +15,10 @@ pub(crate) struct SehNode {
 pub(crate) fn select_seh_game_node(
     head: usize,
     own_module: (usize, usize),
-    n: usize,
+    one_based_index: usize,
     read_u32: impl Fn(usize) -> Option<u32>,
 ) -> Option<SehNode> {
-    if n == 0 {
+    if one_based_index == 0 {
         return None;
     }
     let (base, end) = own_module;
@@ -27,9 +29,9 @@ pub(crate) fn select_seh_game_node(
             break;
         }
         let next = read_u32(node)? as usize;
-        let handler = read_u32(node.wrapping_add(4))? as usize;
+        let handler = read_u32(node.wrapping_add(HANDLER_OFFSET))? as usize;
         if !(handler >= base && handler < end) {
-            if game_index == n - 1 {
+            if game_index == one_based_index - 1 {
                 return Some(SehNode { node, handler });
             }
             game_index += 1;
@@ -74,10 +76,15 @@ fn read_fs_exception_list_head() -> usize {
     value as usize
 }
 
-pub(crate) fn select_live_seh_game_node(n: usize) -> Option<SehNode> {
+pub(crate) fn select_live_seh_game_node(one_based_index: usize) -> Option<SehNode> {
     let own_module = own_module_range()?;
     let head = read_fs_exception_list_head();
-    select_seh_game_node(head, own_module, n, crate::engine::safe_read::u32)
+    select_seh_game_node(
+        head,
+        own_module,
+        one_based_index,
+        crate::engine::safe_read::u32,
+    )
 }
 
 #[cfg(test)]

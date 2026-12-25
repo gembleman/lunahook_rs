@@ -122,13 +122,13 @@ fn mono_findklassby_ass_namespace(
     class_c: &CStr,
     strict: bool,
 ) -> Option<usize> {
-    let mut maybe = None;
+    let mut last_match = None;
     for &image in images {
         let klass = class_from_name(image, namespace_c.as_ptr(), class_c.as_ptr());
         if klass == 0 {
             continue;
         }
-        maybe = Some(klass);
+        last_match = Some(klass);
         let Some(image_get_name) = image_get_name else {
             continue;
         };
@@ -139,7 +139,7 @@ fn mono_findklassby_ass_namespace(
             return Some(klass);
         }
     }
-    if strict { None } else { maybe }
+    if strict { None } else { last_match }
 }
 
 fn mono_method_pointer_of_class(
@@ -649,7 +649,8 @@ pub unsafe fn common_solve_mono_string_with_runtime(
 
 fn fallback_create_mono_string(units: &[u16], origin: Option<usize>) -> usize {
     let ptr_width = std::mem::size_of::<usize>();
-    let header_len = ptr_width * 2 + 4;
+    let object_header_len = ptr_width * 2;
+    let header_len = object_header_len + std::mem::size_of::<i32>();
     let mut buffer = match origin.and_then(|addr| crate::engine::safe_read::bytes(addr, header_len))
     {
         Some(header) if header.len() == header_len => header,
@@ -657,7 +658,7 @@ fn fallback_create_mono_string(units: &[u16], origin: Option<usize>) -> usize {
     };
 
     let len = i32::try_from(units.len()).unwrap_or(i32::MAX);
-    buffer[ptr_width * 2..ptr_width * 2 + 4].copy_from_slice(&len.to_le_bytes());
+    buffer[object_header_len..header_len].copy_from_slice(&len.to_le_bytes());
 
     buffer.reserve_exact(units.len() * 2 + 2);
     for unit in units {

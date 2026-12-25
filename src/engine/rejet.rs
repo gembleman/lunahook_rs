@@ -50,7 +50,8 @@ const HOOK_OFF_TYPE1: i32 = -8;
 const HOOK_OFF_TYPE2: i32 = -0xc;
 
 pub fn rejet_tokyo_filter(buffer: &mut FilterBuffer, _hp: &HookParam) {
-    string_filter_bytes(buffer, b"\x81\x40");
+    const SJIS_IDEOGRAPHIC_SPACE: &[u8] = b"\x81\x40";
+    string_filter_bytes(buffer, SJIS_IDEOGRAPHIC_SPACE);
 }
 
 impl HookConfig {
@@ -204,9 +205,10 @@ pub fn insert_rejet_hook(input: &dyn ScanInput) -> DiscoveryResult {
 
 fn find_iat_call_reverse(range: &ScanRange, slot: usize) -> Option<usize> {
     let slot_bytes = (slot as u32).to_le_bytes();
+    const CALL_DWORD_PTR: [u8; 2] = [0xff, 0x15];
     let bytes = [
-        0xff,
-        0x15,
+        CALL_DWORD_PTR[0],
+        CALL_DWORD_PTR[1],
         slot_bytes[0],
         slot_bytes[1],
         slot_bytes[2],

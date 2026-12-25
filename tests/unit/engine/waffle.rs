@@ -431,7 +431,7 @@ fn fake_x86_stack(slot1_value: u32) -> [u8; 16] {
 }
 
 #[test]
-fn waffle5_embed_rewrites_the_stack_slot_object_in_place() {
+fn waffle5_embed_rewrites_in_place_up_to_the_first_nul() {
     use crate::engine::config::EmbedOp;
 
     let mut stack = fake_x86_stack(0x1000);
@@ -524,6 +524,9 @@ fn scenario_hook_role_detects_scenario_and_name_and_skips_others() {
 
 #[test]
 fn scenario_hook_candidates_discovers_scenario_and_name_pairs_and_skips_others() {
+    const SCENARIO_CALL: usize = 0x300;
+    const NAME_CALL: usize = 0x400;
+    const UNMARKED_CALL: usize = 0x500;
     let base = 0x0040_0000usize;
     let mut bytes = vec![0x00u8; 0x600];
 
@@ -532,13 +535,13 @@ fn scenario_hook_candidates_discovers_scenario_and_name_pairs_and_skips_others()
     bytes[0x160..0x160 + sig.bytes().len()].copy_from_slice(sig.bytes());
     let func_addr = base + 0x100;
 
-    place_near_call(&mut bytes, base, 0x300, func_addr);
+    place_near_call(&mut bytes, base, SCENARIO_CALL, func_addr);
     bytes[0x2f8..0x2fc].copy_from_slice(&0x248c_8d50u32.to_le_bytes());
 
-    place_near_call(&mut bytes, base, 0x400, func_addr);
+    place_near_call(&mut bytes, base, NAME_CALL, func_addr);
     bytes[0x3f5..0x3f9].copy_from_slice(&0x0024_84c7u32.to_le_bytes());
 
-    place_near_call(&mut bytes, base, 0x500, func_addr);
+    place_near_call(&mut bytes, base, UNMARKED_CALL, func_addr);
 
     let range = ScanRange::new(base, bytes, true).unwrap();
     let input = ScanEvidence::new(Architecture::X86, vec![range]);
@@ -546,14 +549,14 @@ fn scenario_hook_candidates_discovers_scenario_and_name_pairs_and_skips_others()
 
     assert_eq!(candidates.len(), 4);
 
-    assert_eq!(candidates[0].address, base + 0x300);
+    assert_eq!(candidates[0].address, base + SCENARIO_CALL);
     assert_eq!(candidates[0].config.name, "EmbedWaffle_Scenario");
-    assert_eq!(candidates[1].address, base + 0x300 + 5);
+    assert_eq!(candidates[1].address, base + SCENARIO_CALL + 5);
     assert_eq!(candidates[1].config.name, "EmbedWaffle_clear");
 
-    assert_eq!(candidates[2].address, base + 0x400);
+    assert_eq!(candidates[2].address, base + NAME_CALL);
     assert_eq!(candidates[2].config.name, "EmbedWaffle_name");
-    assert_eq!(candidates[3].address, base + 0x400 + 5);
+    assert_eq!(candidates[3].address, base + NAME_CALL + 5);
     assert_eq!(candidates[3].config.name, "EmbedWaffle_clear");
 
     let hp_a = candidates[0]
@@ -750,20 +753,20 @@ mod waffle_dynamic_trigger_tests {
         let base = 0x0040_0000usize;
         let handler: u32 = 0x0055_6677;
 
-        let idx1 = 0x1100usize;
-        bytes[idx1 - 1] = 0x68;
-        bytes[idx1..idx1 + 4].copy_from_slice(&handler.to_le_bytes());
+        let no_boundary_idx = 0x1100usize;
+        bytes[no_boundary_idx - 1] = 0x68;
+        bytes[no_boundary_idx..no_boundary_idx + 4].copy_from_slice(&handler.to_le_bytes());
 
-        let idx2 = 0x1508usize;
-        bytes[idx2 - 1] = 0x68;
-        bytes[idx2..idx2 + 4].copy_from_slice(&handler.to_le_bytes());
-        let aligned2 = (base + idx2) & !0xf;
-        let marker_idx = aligned2 - base - 4;
+        let bounded_idx = 0x1508usize;
+        bytes[bounded_idx - 1] = 0x68;
+        bytes[bounded_idx..bounded_idx + 4].copy_from_slice(&handler.to_le_bytes());
+        let bounded_func = (base + bounded_idx) & !0xf;
+        let marker_idx = bounded_func - base - 4;
         bytes[marker_idx..marker_idx + 4].copy_from_slice(&[0xc3, 0xcc, 0xcc, 0xcc]);
 
         let range = ScanRange::new(base, bytes, true).unwrap();
         let result = waffle_find_push_handler(&range, handler);
-        assert_eq!(result, Some(aligned2));
+        assert_eq!(result, Some(bounded_func));
     }
 
     #[test]

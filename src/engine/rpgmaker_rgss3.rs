@@ -44,7 +44,9 @@ const CHOICE_ARG_TEXT_OFFSET: usize = std::mem::size_of::<usize>() * 3;
 
 const CHOICE_TEXT_MAX: usize = 4096;
 
-const RGSS3_CHOICE_ROLE_OTHER: usize = 3;
+const FIRST_SECTION_OFFSET: usize = 0x1000;
+
+const RGSS3_ROLE_OTHER: usize = 3;
 
 impl HookConfig {
     fn embed_rgss3_extraction() -> ExtractionSpec {
@@ -113,7 +115,8 @@ impl HookConfig {
 }
 
 fn is_trim_unit(unit: u16) -> bool {
-    unit <= 127 || unit == 0x3000
+    const IDEOGRAPHIC_SPACE: u16 = 0x3000;
+    unit <= 127 || unit == IDEOGRAPHIC_SPACE
 }
 
 fn trim_rgss3(text: &[u16]) -> (Vec<u16>, Vec<u16>, Vec<u16>) {
@@ -327,7 +330,7 @@ pub fn rgss3_choice_hook_before(
     buffer: &mut FilterBuffer,
     split: &mut Option<usize>,
 ) {
-    *split = Some(RGSS3_CHOICE_ROLE_OTHER);
+    *split = Some(RGSS3_ROLE_OTHER);
     let Some(arg_address) = (unsafe { context.read_stack_slot(2) }) else {
         return;
     };
@@ -361,9 +364,11 @@ pub(crate) fn rgss3_choice_embed_callback(
 
 static RGSS3_CHOICE_FUNCTION_ADDRESS: AtomicUsize = AtomicUsize::new(0);
 
+const CHOICE_FUNCTION_SPAN: usize = 0xff;
+
 fn rgss3_other_retaddr_in_choice_function(retaddr: usize) -> bool {
     let function_address = RGSS3_CHOICE_FUNCTION_ADDRESS.load(Ordering::Relaxed);
-    retaddr > function_address && retaddr - function_address < 0xff
+    retaddr > function_address && retaddr - function_address < CHOICE_FUNCTION_SPAN
 }
 
 const RGSS3_OTHER_TEXT_MAX_UNITS: usize = 4096;
@@ -389,7 +394,7 @@ pub fn rgss3_other_hook_before(
     buffer: &mut FilterBuffer,
     split: &mut Option<usize>,
 ) {
-    *split = Some(RGSS3_CHOICE_ROLE_OTHER);
+    *split = Some(RGSS3_ROLE_OTHER);
     let Some(retaddr) = (unsafe { context.read_stack_slot(0) }) else {
         return;
     };
@@ -488,7 +493,7 @@ fn merged_rgss3_ranges(input: &dyn ScanInput) -> Vec<ScanRange> {
     let Some(mut cursor) = source
         .iter()
         .find_map(|range| range.module_base())
-        .map(|base| base.saturating_add(0x1000))
+        .map(|base| base.saturating_add(FIRST_SECTION_OFFSET))
         .or_else(|| source.first().map(|range| range.base))
     else {
         return Vec::new();
@@ -520,6 +525,7 @@ fn merged_rgss3_ranges(input: &dyn ScanInput) -> Vec<ScanRange> {
 }
 
 fn strategy_scenario(input: &dyn ScanInput) -> DiscoveryResult {
+    const CALL_INSTRUCTION_LEN: usize = 5;
     let pat = BytePattern::must_parse(SIG_RGSS3_SCENARIO);
     for range in merged_rgss3_ranges(input) {
         let Some(offset) = pat.find(&range.bytes) else {
@@ -537,7 +543,7 @@ fn strategy_scenario(input: &dyn ScanInput) -> DiscoveryResult {
         else {
             continue;
         };
-        let Some(after_addr) = call_addr.checked_add(5) else {
+        let Some(after_addr) = call_addr.checked_add(CALL_INSTRUCTION_LEN) else {
             continue;
         };
         return DiscoveryResult::Found(vec![

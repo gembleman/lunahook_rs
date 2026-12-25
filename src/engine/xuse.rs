@@ -31,6 +31,12 @@ const XUSE1_EMBED_PREFIX: [u8; 6] = [0x51, 0x68, 0xA4, 0x03, 0x00, 0x00];
 
 const XUSE1_EMBED_SUFFIX: [u8; 2] = [0x85, 0xC0];
 
+const CALL_INDIRECT_SIZE: usize = 6;
+
+const XUSE2_XADDR_CALLS: usize = 2;
+
+const XUSE2_OUTER_CALLS: usize = 3;
+
 impl HookConfig {
     pub fn xuse1() -> Self {
         Self {
@@ -233,7 +239,7 @@ impl XuseAdapter {
             ) {
                 let idx = call_addr.wrapping_sub(range.base);
                 if let Some(prefix_start) = idx.checked_sub(XUSE1_EMBED_PREFIX.len()) {
-                    let suffix_start = idx + 2 + 4;
+                    let suffix_start = idx + CALL_INDIRECT_SIZE;
                     let suffix_end = suffix_start + XUSE1_EMBED_SUFFIX.len();
                     if suffix_end <= range.bytes.len()
                         && range.bytes[prefix_start..idx] == XUSE1_EMBED_PREFIX
@@ -263,22 +269,23 @@ impl XuseAdapter {
                 continue;
             };
             let refs = find_xref_reverse_checkcallop(range, xaddr, range.base, range_end, 0xe8);
-            if refs.len() != 2 {
+            if refs.len() != XUSE2_XADDR_CALLS {
                 continue;
             }
-            let a1 = find_enclosing_aligned_function(range, refs[0], MAX_FUNCTION_SIZE);
-            let a2 = find_enclosing_aligned_function(range, refs[1], MAX_FUNCTION_SIZE);
-            let (Some(a1), Some(a2)) = (a1, a2) else {
+            let first_caller = find_enclosing_aligned_function(range, refs[0], MAX_FUNCTION_SIZE);
+            let second_caller = find_enclosing_aligned_function(range, refs[1], MAX_FUNCTION_SIZE);
+            let (Some(first_caller), Some(second_caller)) = (first_caller, second_caller) else {
                 continue;
             };
-            if a1 != a2 {
+            if first_caller != second_caller {
                 continue;
             }
-            let refs2 = find_xref_reverse_checkcallop(range, a1, range.base, range_end, 0xe8);
-            if refs2.len() != 3 {
+            let outer_refs =
+                find_xref_reverse_checkcallop(range, first_caller, range.base, range_end, 0xe8);
+            if outer_refs.len() != XUSE2_OUTER_CALLS {
                 continue;
             }
-            let last = *refs2.last().expect("checked len == 3");
+            let last = *outer_refs.last().expect("checked len == 3");
             if let Some(addr) = find_enclosing_aligned_function(range, last, MAX_FUNCTION_SIZE) {
                 return Some(HookCandidate {
                     address: addr,

@@ -25,6 +25,7 @@ const SIG_YUKA_SYSTEM1: &str = "80 3d ?? ?? ?? ?? 01 75 11 b9 ?? ?? ?? ?? c6 05 
 
 fn h1_pattern(slot: usize) -> BytePattern {
     let slot_bytes = (slot as u32).to_le_bytes();
+    const H1_PATTERN_LEN: usize = 66;
     enum Seg<'a> {
         Exact(&'a [u8]),
         Wild(usize),
@@ -49,8 +50,8 @@ fn h1_pattern(slot: usize) -> BytePattern {
         ]),
     ];
 
-    let mut bytes = Vec::with_capacity(66);
-    let mut mask = Vec::with_capacity(66);
+    let mut bytes = Vec::with_capacity(H1_PATTERN_LEN);
+    let mut mask = Vec::with_capacity(H1_PATTERN_LEN);
     for seg in segments {
         match seg {
             Seg::Exact(b) => {
@@ -239,6 +240,8 @@ pub fn insert_yuka_system2_hook2(input: &dyn ScanInput) -> DiscoveryResult {
     DiscoveryResult::NoMatch
 }
 
+const H1_FUNCTION_SEARCH: usize = 0x100;
+
 pub fn insert_yuka_system2_h1(
     input: &dyn ScanInput,
     is_dbcs_lead_ex: Option<usize>,
@@ -261,7 +264,8 @@ pub fn insert_yuka_system2_h1(
         let Some(match_addr) = range.base.checked_add(offset) else {
             continue;
         };
-        let Some(address) = find_enclosing_aligned_function(range, match_addr, 0x100) else {
+        let Some(address) = find_enclosing_aligned_function(range, match_addr, H1_FUNCTION_SEARCH)
+        else {
             continue;
         };
         return DiscoveryResult::Found(vec![HookCandidate {

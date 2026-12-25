@@ -301,6 +301,8 @@ impl CandyAdapter {
     }
 
     fn discover_willowsoft(input: &dyn ScanInput) -> Vec<HookCandidate> {
+        const MAX_FUNCTION_DISTANCE: usize = 0x20;
+
         let pat = BytePattern::must_parse(CANDY_WILLOWSOFT_SIG);
         for range in input.ranges().iter().filter(|r| r.executable) {
             let Some(&offset) = pat.scan(&range.bytes).first() else {
@@ -309,7 +311,9 @@ impl CandyAdapter {
             let Some(addr) = range.base.checked_add(offset) else {
                 continue;
             };
-            let Some(func_addr) = find_enclosing_aligned_function(range, addr, 0x20) else {
+            let Some(func_addr) =
+                find_enclosing_aligned_function(range, addr, MAX_FUNCTION_DISTANCE)
+            else {
                 return Vec::new();
             };
             return vec![HookCandidate {

@@ -8,7 +8,7 @@ pub const GLYPH_W_MODULE: &str = "gdi32.dll";
 pub const GLYPH_W_SYMBOL: &str = "GetGlyphOutlineW";
 
 const STRING_FILE_INFO: &str = "Will Plus/ETERNAL";
-const FILE: &str = "Data/Rio.arc";
+const REQUIRED_FILE: &str = "Data/Rio.arc";
 
 pub type DiscoveryResult = CommonDiscoveryResult<super::config::HookCandidate>;
 
@@ -27,7 +27,7 @@ impl WillPlusEternalAdapter {
     pub const fn check_by(self) -> CheckBy {
         CheckBy::Custom(|input| {
             check(&CheckBy::StringFileInfo(STRING_FILE_INFO), input)
-                && check(&CheckBy::File(FILE), input)
+                && check(&CheckBy::File(REQUIRED_FILE), input)
         })
     }
 

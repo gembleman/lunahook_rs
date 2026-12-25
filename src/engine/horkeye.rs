@@ -88,6 +88,9 @@ fn horkeye_trim_prefix(full: &[u8]) -> &[u8] {
     }
 }
 
+const HORKEYE_EBX_OFFSET: isize = -4 - 1;
+const HORKEYE4_EAX_OFFSET: isize = -1 - 1;
+
 fn horkeye_before(context: &HookContext, offset: isize) -> Option<Vec<u8>> {
     let ptr = read_stack_offset(context, offset)?;
     if ptr == 0 {
@@ -109,7 +112,7 @@ pub fn horkeye_text_fun(
     buffer: &mut FilterBuffer,
     _split: &mut Option<usize>,
 ) {
-    horkeye_text_fun_at(context, buffer, -4 - 1);
+    horkeye_text_fun_at(context, buffer, HORKEYE_EBX_OFFSET);
 }
 
 pub fn horkeye_offset1_text_fun(
@@ -127,7 +130,7 @@ pub fn horkeye4_text_fun(
     buffer: &mut FilterBuffer,
     _split: &mut Option<usize>,
 ) {
-    horkeye_text_fun_at(context, buffer, -1 - 1);
+    horkeye_text_fun_at(context, buffer, HORKEYE4_EAX_OFFSET);
 }
 
 fn horkeye_rebuild(original: &[u8], translated: &[u8]) -> Vec<u8> {
@@ -175,7 +178,7 @@ pub(crate) fn horkeye_embed_callback(
     context: &HookContext,
     translated: &[u8],
 ) -> Option<EmbedWrite> {
-    horkeye_after(context, -4 - 1, translated)
+    horkeye_after(context, HORKEYE_EBX_OFFSET, translated)
 }
 
 pub(crate) fn horkeye_offset1_embed_callback(
@@ -191,7 +194,7 @@ pub(crate) fn horkeye4_embed_callback(
     context: &HookContext,
     translated: &[u8],
 ) -> Option<EmbedWrite> {
-    horkeye_after(context, -1 - 1, translated)
+    horkeye_after(context, HORKEYE4_EAX_OFFSET, translated)
 }
 
 const HORKEYE_N_MARK: &[u8; 3] = b"[n]";

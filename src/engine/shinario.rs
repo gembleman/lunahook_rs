@@ -37,7 +37,10 @@ const OLD_LAYOUT_VERSION: u32 = 40;
 const MODERN_TEXT_OFFSET: i32 = 0x160;
 const OLD_TEXT_OFFSET: i32 = 0x54;
 const MODERN_SCRIPT_CURSOR: usize = 0x168;
+const MODERN_LINE_ORIGIN: usize = 0x16c;
+const MODERN_GLYPH_ADVANCE: usize = 0x170;
 
+const RUBY_TAG_PREFIX: &[u8] = b"_t!";
 const SHINARIO_BOUTEN: &[u8] = b"\x81\x45";
 
 const SHINARIO_LINE_SEPARATOR: &[u16] = &[b'_' as u16, b'r' as u16];
@@ -156,7 +159,7 @@ impl ShinarioFilterState {
             self.active_engine = Some(engine);
             self.last_by_stream.remove(&stream);
         }
-        if self.ruby_source.is_some_and(|source| source != engine) && self.is_ruby(text) {
+        if self.ruby_source.is_some_and(|source| source != engine) && self.is_previous_ruby(text) {
             return false;
         }
         if self
@@ -176,7 +179,7 @@ impl ShinarioFilterState {
         true
     }
 
-    fn is_ruby(&self, text: &[u8]) -> bool {
+    fn is_previous_ruby(&self, text: &[u8]) -> bool {
         if text.is_empty() {
             return false;
         }
@@ -227,7 +230,7 @@ enum ShinarioTag<'a> {
 }
 
 fn shinario_take_tag(text: &[u8]) -> Option<ShinarioTag<'_>> {
-    let after = text.strip_prefix(b"_t!")?;
+    let after = text.strip_prefix(RUBY_TAG_PREFIX)?;
     let end = after
         .iter()
         .position(|&byte| byte == b'/' || byte == b'>')?;
@@ -278,13 +281,16 @@ fn shinario_is_bouten(ruby: &[u8]) -> bool {
 fn shinario_expand_ruby(text: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(text.len());
     let mut rest = text;
-    while let Some(tag) = rest.windows(3).position(|window| window == b"_t!") {
+    while let Some(tag) = rest
+        .windows(RUBY_TAG_PREFIX.len())
+        .position(|window| window == RUBY_TAG_PREFIX)
+    {
         out.extend_from_slice(&rest[..tag]);
         let markup = &rest[tag..];
         let (base, ruby, next) = shinario_join_tags(markup);
         if next.len() == markup.len() {
-            out.extend_from_slice(&markup[..3]);
-            rest = &markup[3..];
+            out.extend_from_slice(&markup[..RUBY_TAG_PREFIX.len()]);
+            rest = &markup[RUBY_TAG_PREFIX.len()..];
             continue;
         }
         if !ruby.is_empty() {
@@ -304,11 +310,14 @@ fn shinario_expand_ruby(text: &[u8]) -> Vec<u8> {
 fn shinario_ruby_texts(text: &[u8]) -> Vec<Vec<u8>> {
     let mut found = Vec::new();
     let mut rest = text;
-    while let Some(tag) = rest.windows(3).position(|window| window == b"_t!") {
+    while let Some(tag) = rest
+        .windows(RUBY_TAG_PREFIX.len())
+        .position(|window| window == RUBY_TAG_PREFIX)
+    {
         let markup = &rest[tag..];
         let (_, ruby, next) = shinario_join_tags(markup);
         if next.len() == markup.len() {
-            rest = &markup[3..];
+            rest = &markup[RUBY_TAG_PREFIX.len()..];
             continue;
         }
         if !ruby.is_empty() {
@@ -679,9 +688,9 @@ fn modern_render(engine: usize, glyph: &[u8]) -> Option<ShinarioRender> {
     Some(ShinarioRender {
         engine,
         key: ShinarioRenderKey {
-            script: read(0x168)?,
-            x: read(0x16c)?,
-            y: read(0x170)?,
+            script: read(MODERN_SCRIPT_CURSOR)?,
+            x: read(MODERN_LINE_ORIGIN)?,
+            y: read(MODERN_GLYPH_ADVANCE)?,
             glyph: glyph_value,
             glyph_len: glyph.len() as u8,
         },
@@ -812,10 +821,11 @@ fn shinario_next_text(address: usize) -> Option<usize> {
         return None;
     }
     let tail = address.checked_add(text.len())?;
-    let window = crate::engine::safe_read::bytes(tail, 7)?;
-    let zero_run = window[1..6].iter().all(|&byte| byte == 0);
-    if zero_run && window[6] != 0 {
-        tail.checked_add(6)
+    const ZERO_RUN: usize = 6;
+    let window = crate::engine::safe_read::bytes(tail, ZERO_RUN + 1)?;
+    let zero_run = window[1..ZERO_RUN].iter().all(|&byte| byte == 0);
+    if zero_run && window[ZERO_RUN] != 0 {
+        tail.checked_add(ZERO_RUN)
     } else {
         None
     }
@@ -925,7 +935,7 @@ pub(crate) fn shinario_scenario_embed_callback(
     }
 
     if backtrack && crate::engine::safe_read::u8(char_address).is_some() {
-        let diff = text_address.wrapping_sub(text);
+        let bytes_before_current = text_address.wrapping_sub(text);
         let byte_at = |offset: usize| -> Option<u8> {
             if let Some((_, bytes)) = &write
                 && let Some(&byte) = bytes.get(offset)
@@ -934,7 +944,7 @@ pub(crate) fn shinario_scenario_embed_callback(
             }
             crate::engine::safe_read::u8(text.checked_add(offset)?)
         };
-        let char_bytes = if diff == 2 {
+        let char_bytes = if bytes_before_current == 2 {
             let m2 = byte_at(0)?;
             let m1 = byte_at(1)?;
             Some(if (m2 as i8) < 0 {
@@ -942,7 +952,7 @@ pub(crate) fn shinario_scenario_embed_callback(
             } else {
                 vec![m1, 0]
             })
-        } else if diff == 1 {
+        } else if bytes_before_current == 1 {
             byte_at(0).map(|byte| vec![byte, 0])
         } else {
             None

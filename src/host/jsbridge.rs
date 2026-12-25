@@ -9,11 +9,14 @@ const IO_TIMEOUT: Duration = Duration::from_secs(2);
 
 const MAX_BODY: usize = 1024 * 1024;
 
+const LOG_FIRST_REQUESTS: usize = 3;
+const LOG_EVERY: usize = 100;
+
 static PORT: OnceLock<i32> = OnceLock::new();
 
 static RECEIVED: AtomicUsize = AtomicUsize::new(0);
 
-static RETIRED: AtomicBool = AtomicBool::new(false);
+static STRING_ACCESSORS_DROPPED: AtomicBool = AtomicBool::new(false);
 
 static UNSENT: AtomicUsize = AtomicUsize::new(0);
 
@@ -52,7 +55,7 @@ fn serve(listener: &TcpListener) {
         if let Some(body) = read_request(&mut stream) {
             deliver(&body);
         }
-        respond(&mut stream);
+        respond_with_empty_body(&mut stream);
     }
 }
 
@@ -110,7 +113,7 @@ fn content_length(headers: &[u8]) -> Option<usize> {
 }
 
 fn retire_string_accessors() {
-    if RETIRED.swap(true, Ordering::Relaxed) {
+    if STRING_ACCESSORS_DROPPED.swap(true, Ordering::Relaxed) {
         return;
     }
     let hooks = crate::engine::v8::take_string_accessor_hooks();
@@ -128,7 +131,7 @@ fn retire_string_accessors() {
 
 fn deliver(body: &[u8]) {
     let seen = RECEIVED.fetch_add(1, Ordering::Relaxed);
-    if seen < 3 || seen.is_multiple_of(100) {
+    if seen < LOG_FIRST_REQUESTS || seen.is_multiple_of(LOG_EVERY) {
         note(&format!("jsbridge: request #{seen}, {} bytes", body.len()));
     }
     let Ok(text) = std::str::from_utf8(body) else {
@@ -141,7 +144,7 @@ fn deliver(body: &[u8]) {
     let framed = text.starts_with('\u{1}');
     let units: Vec<u16> = text.encode_utf16().collect();
     let Some(parsed) = crate::engine::v8::parse_before(&units) else {
-        if seen < 3 {
+        if seen < LOG_FIRST_REQUESTS {
             note(&format!(
                 "jsbridge: framed={framed}, but the frame did not parse"
             ));
@@ -155,14 +158,14 @@ fn deliver(body: &[u8]) {
         retire_string_accessors();
     } else {
         let unsent = UNSENT.fetch_add(1, Ordering::Relaxed);
-        if unsent == 0 || unsent.is_multiple_of(100) {
+        if unsent == 0 || unsent.is_multiple_of(LOG_EVERY) {
             note(&format!(
                 "jsbridge: parsed a frame but nothing took it at {address:#x} \
                  (#{unsent}); the content bypass hook is likely not installed"
             ));
         }
     }
-    if seen < 3 {
+    if seen < LOG_FIRST_REQUESTS {
         note(&format!(
             "jsbridge: name={} split={} sent={sent}",
             parsed.name, parsed.split
@@ -170,7 +173,7 @@ fn deliver(body: &[u8]) {
     }
 }
 
-fn respond(stream: &mut TcpStream) {
+fn respond_with_empty_body(stream: &mut TcpStream) {
     let _ = stream.write_all(
         b"HTTP/1.1 200 OK\r\n\
           Access-Control-Allow-Origin: *\r\n\

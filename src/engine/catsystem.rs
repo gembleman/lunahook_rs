@@ -231,16 +231,20 @@ fn scenario_ltrim(text: &[u8], codec: ScenarioCodec) -> usize {
         if text[cursor.min(text.len())..].starts_with(space) {
             cursor += space.len();
         }
-        if text.get(cursor) == Some(&b'\\') {
-            cursor += 1;
-            while matches!(text.get(cursor), Some(byte) if byte.is_ascii_lowercase() || *byte == b'@')
-            {
-                cursor += 1;
-            }
-        }
+        cursor = skip_control_sequence(text, cursor);
     }
     while matches!(text.get(cursor), Some(&byte) if byte > 0 && byte < 0x80 && byte != b'[') {
         cursor += 1;
+    }
+    cursor
+}
+
+fn skip_control_sequence(text: &[u8], mut cursor: usize) -> usize {
+    if text.get(cursor) == Some(&b'\\') {
+        cursor += 1;
+        while matches!(text.get(cursor), Some(byte) if byte.is_ascii_lowercase() || *byte == b'@') {
+            cursor += 1;
+        }
     }
     cursor
 }
@@ -353,9 +357,7 @@ pub fn embed_cs2_text_fun(
 
     if group_id <= SCENARIO_MINIMUM_GROUP_ID.load(Ordering::Relaxed) {
         SCENARIO_MINIMUM_GROUP_ID.store(group_id, Ordering::Relaxed);
-        *split = Some(if text == codec.other_text() {
-            ROLE_OTHER
-        } else if text[0].is_ascii_digit() {
+        *split = Some(if text == codec.other_text() || text[0].is_ascii_digit() {
             ROLE_OTHER
         } else if start == 0 && size == trimmed.len() && scenario_guess_is_name_text(trimmed, codec)
         {

@@ -8,7 +8,7 @@ fn context_with_stack(stack: *mut usize) -> crate::context::HookContext {
     context
 }
 
-static BISHOP_FLAG_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+static BISHOP_PREFIX_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 #[test]
 fn detect_matches_bishop_and_bishop2() {
@@ -46,7 +46,7 @@ fn discover_matches_bishop1_signature() {
 
 #[test]
 fn bishop_filter_stores_backslash_prefix_and_strips_literal_newline() {
-    let _guard = BISHOP_FLAG_TEST_LOCK.lock().unwrap();
+    let _guard = BISHOP_PREFIX_TEST_LOCK.lock().unwrap();
 
     let mut units: Vec<u16> = vec![b'\\' as u16, b'1' as u16];
     units.extend("こんにちは".encode_utf16());
@@ -59,28 +59,28 @@ fn bishop_filter_stores_backslash_prefix_and_strips_literal_newline() {
     bishop_filter(&mut buffer, &HookParam::default());
 
     assert_eq!(
-        &*BISHOP_FLAG.lock().unwrap(),
+        &*BISHOP_ESCAPE_PREFIX.lock().unwrap(),
         &vec![b'\\' as u16, b'1' as u16]
     );
     assert_eq!(String::from_utf16_lossy(&buffer.as_utf16()), "こんにちは");
 }
 
 #[test]
-fn bishop_filter_clears_flag_without_backslash_prefix() {
-    let _guard = BISHOP_FLAG_TEST_LOCK.lock().unwrap();
-    *BISHOP_FLAG.lock().unwrap() = vec![b'\\' as u16, b'1' as u16];
+fn bishop_filter_clears_prefix_without_backslash_prefix() {
+    let _guard = BISHOP_PREFIX_TEST_LOCK.lock().unwrap();
+    *BISHOP_ESCAPE_PREFIX.lock().unwrap() = vec![b'\\' as u16, b'1' as u16];
 
     let mut buffer = FilterBuffer::from_utf16(&"plain\\n　".encode_utf16().collect::<Vec<u16>>());
     bishop_filter(&mut buffer, &HookParam::default());
 
-    assert!(BISHOP_FLAG.lock().unwrap().is_empty());
+    assert!(BISHOP_ESCAPE_PREFIX.lock().unwrap().is_empty());
     assert_eq!(String::from_utf16_lossy(&buffer.as_utf16()), "plain");
 }
 
 #[test]
-fn bishop_embed_callback_writes_flag_plus_translated_to_stack_slot_two() {
-    let _guard = BISHOP_FLAG_TEST_LOCK.lock().unwrap();
-    *BISHOP_FLAG.lock().unwrap() = vec![b'\\' as u16, b'1' as u16];
+fn bishop_embed_callback_writes_prefix_plus_translated_to_stack_slot_two() {
+    let _guard = BISHOP_PREFIX_TEST_LOCK.lock().unwrap();
+    *BISHOP_ESCAPE_PREFIX.lock().unwrap() = vec![b'\\' as u16, b'1' as u16];
 
     let mut slots = [0usize; 3];
     let context = context_with_stack(slots.as_mut_ptr());

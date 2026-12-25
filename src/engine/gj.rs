@@ -12,7 +12,7 @@ use crate::context::HookContext;
 use crate::discovery::BytePattern;
 use crate::filters::FilterBuffer;
 use crate::params::{HookParam, HookType};
-use crate::stringutils::{start_with_bytes, str_replace_bytes};
+use crate::stringutils::{start_with_bytes, str_replace_shiftjis};
 use crate::text::TextReadOptions;
 
 const GATE_FILES: &[&str] = &[
@@ -54,7 +54,7 @@ pub fn gj_text_fun(
 
     *split = Some(raw[0] as usize);
     let rest = raw[5..].to_vec();
-    let cleaned = str_replace_bytes(&rest, b"@n", b"");
+    let cleaned = str_replace_shiftjis(&rest, b"@n", b"");
     buffer.assign_bytes(&cleaned);
 }
 

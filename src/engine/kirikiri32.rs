@@ -276,6 +276,9 @@ struct Krkr2EmbedState {
     save_end: Vec<u16>,
 }
 
+const KRKR2_KIND_X_PREFIX: u8 = 1;
+const KRKR2_KIND_QUOTE_PREFIX: u8 = 2;
+
 static EMBED_KRKR2_STATE: Mutex<Krkr2EmbedState> = Mutex::new(Krkr2EmbedState {
     kind: 0,
     save_end: Vec::new(),
@@ -303,7 +306,7 @@ pub fn krkr2_text_fun(
     }
 
     let plc = "[plc]".encode_utf16().collect::<Vec<u16>>();
-    if text.len() < 5 || !end_with_utf16(&text, &plc) {
+    if text.len() < plc.len() || !end_with_utf16(&text, &plc) {
         return;
     }
 
@@ -312,10 +315,10 @@ pub fn krkr2_text_fun(
     let kind: u8;
     let mut wstext = text;
     if start_with_utf16(&wstext, &x_prefix) {
-        kind = 1;
-        wstext = wstext[3..].to_vec();
+        kind = KRKR2_KIND_X_PREFIX;
+        wstext = wstext[x_prefix.len()..].to_vec();
     } else if start_with_utf16(&wstext, &quote_prefix) {
-        kind = 2;
+        kind = KRKR2_KIND_QUOTE_PREFIX;
         let open_escaped = "[「]".encode_utf16().collect::<Vec<u16>>();
         let close_escaped = "[」]".encode_utf16().collect::<Vec<u16>>();
         let open = "「".encode_utf16().collect::<Vec<u16>>();
@@ -326,16 +329,16 @@ pub fn krkr2_text_fun(
         return;
     }
 
-    let cut = wstext.len().saturating_sub(5);
-    let mut innner = wstext[..cut].to_vec();
-    innner = re_sub_utf16(&innner, r"\[eruby text=(.*?) str=(.*?)\]", "$2");
+    let cut = wstext.len().saturating_sub(plc.len());
+    let mut inner = wstext[..cut].to_vec();
+    inner = re_sub_utf16(&inner, r"\[eruby text=(.*?) str=(.*?)\]", "$2");
 
     let mut save_end: Vec<u16> = Vec::new();
-    if innner.last() == Some(&(']' as u16))
-        && let Some(pos) = innner.iter().rposition(|&unit| unit == '[' as u16)
+    if inner.last() == Some(&(']' as u16))
+        && let Some(pos) = inner.iter().rposition(|&unit| unit == '[' as u16)
     {
-        save_end = innner[pos..].to_vec();
-        innner.truncate(pos);
+        save_end = inner[pos..].to_vec();
+        inner.truncate(pos);
     }
 
     {
@@ -346,7 +349,7 @@ pub fn krkr2_text_fun(
         state.save_end = save_end;
     }
 
-    buffer.assign_utf16(&innner);
+    buffer.assign_utf16(&inner);
 }
 
 pub(crate) fn krkr2_embed_callback(
@@ -375,11 +378,11 @@ pub(crate) fn krkr2_embed_callback(
     let mut new_text = crate::engine::willplus_x86::translated_utf16(translated);
     new_text.extend("[plc]".encode_utf16());
 
-    if kind == 2 {
+    if kind == KRKR2_KIND_QUOTE_PREFIX {
         let mut prefixed = "[x]".encode_utf16().collect::<Vec<u16>>();
         prefixed.extend_from_slice(&new_text);
         new_text = prefixed;
-    } else if kind == 1 {
+    } else if kind == KRKR2_KIND_X_PREFIX {
         let open = "「".encode_utf16().collect::<Vec<u16>>();
         let close = "」".encode_utf16().collect::<Vec<u16>>();
         let open_escaped = "[「]".encode_utf16().collect::<Vec<u16>>();
@@ -919,6 +922,8 @@ pub fn discover_kagparser(module_name: &str, ranges: &[ScanRange]) -> Option<Kir
 }
 
 pub fn discover_layer_ex_draw(ranges: &[ScanRange]) -> Option<Kirikiri32Candidate> {
+    const PUSH_IMM32_SIZE: usize = 5;
+
     let needle = LAYER_EX_DRAW_TJS_STRING
         .encode_utf16()
         .chain(std::iter::once(0))
@@ -938,12 +943,12 @@ pub fn discover_layer_ex_draw(ranges: &[ScanRange]) -> Option<Kirikiri32Candidat
             range.base,
             range.base.checked_add(range.bytes.len())?,
         )?;
-        let start = push.checked_sub(5)?.checked_sub(range.base)?;
+        let start = push.checked_sub(PUSH_IMM32_SIZE)?.checked_sub(range.base)?;
         let end = start.checked_add(check.len())?;
         if end > range.bytes.len() || !check.matches(&range.bytes[start..end]) {
             return None;
         }
-        let imm = &range.bytes[start + 1..start + 5];
+        let imm = &range.bytes[start + 1..start + PUSH_IMM32_SIZE];
         let address = u32::from_le_bytes([imm[0], imm[1], imm[2], imm[3]]) as usize;
         Some(Kirikiri32Candidate {
             address,

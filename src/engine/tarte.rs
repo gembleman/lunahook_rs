@@ -98,14 +98,14 @@ impl TarteAdapter {
         let Some(module_base) = main_module_base(main_ranges) else {
             return DiscoveryResult::NoMatch;
         };
-        let Some(iat_target) = find_import_entry(main_ranges, module_base, iat_target) else {
+        let Some(iat_slot) = find_import_entry(main_ranges, module_base, iat_target) else {
             return DiscoveryResult::NoMatch;
         };
 
         let lead_pat = BytePattern::must_parse(SJIS_LEAD_CHECK);
 
         for range in input.ranges() {
-            let iat_callers = find_iat_call_or_mov_all(range, iat_target);
+            let iat_callers = find_iat_call_or_mov_all(range, iat_slot);
             for call_addr in iat_callers {
                 let Some(func_addr) = find_enclosing_aligned_function(range, call_addr, 0x1000)
                 else {
