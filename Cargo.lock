@@ -248,9 +248,9 @@ dependencies = [
 
 [[package]]
 name = "yapi-rs"
-version = "0.3.0"
+version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "57964884e25977b9f8dc69152aa3c0e3a52f7b95a3df960d302bac41de31a641"
+checksum = "b1741274a1725cc5dd2d833a99477b1cb3cb7cbff3dd5385e73fd957f10a483f"
 dependencies = [
  "scopeguard",
  "thiserror",
