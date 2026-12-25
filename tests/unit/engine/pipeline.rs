@@ -153,6 +153,33 @@ fn length_offset_scales_utf16() {
 
 #[test]
 #[cfg(target_arch = "x86_64")]
+fn negative_length_offset_reads_the_length_from_the_argument_register() {
+    let map = MapReader::new(0x2000, vec![0x41; 0x40]);
+    for (argument, register_value) in [(1, 3), (2, 5), (3, 7), (4, 9)] {
+        let word_offset = crate::pchooks::getarg(argument) / 8;
+        let config = hook_config(
+            ExtractionSource::Register(Register::Rax),
+            SourceEncoding::Utf16,
+            Indirection::Direct,
+            std::num::NonZeroI16::new(word_offset as i16),
+            None,
+            HookType::USING_STRING.union(HookType::CODEC_UTF16),
+            None,
+        );
+        let (mut context, _stack) = make_context();
+        context.rax = 0x2000;
+        context.rcx = 3;
+        context.rdx = 5;
+        context.r8 = 7;
+        context.r9 = 9;
+        let hp = config.hook_param(0x1000).unwrap();
+        let output = extract(&config, &hp, &context, &map).unwrap();
+        assert_eq!(output.bytes.len(), register_value * 2);
+    }
+}
+
+#[test]
+#[cfg(target_arch = "x86_64")]
 fn data_indirect_dereferences_through_index() {
     let mut map_bytes = vec![0x41u8; 0x2000];
     map_bytes[0x3000 - 0x2000..0x3000 - 0x2000 + 8].copy_from_slice(&0x3800usize.to_le_bytes());

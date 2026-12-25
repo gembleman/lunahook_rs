@@ -2714,17 +2714,12 @@ pub fn hijack(inputs: &HijackInputs, attach: &dyn HijackAttach) -> HijackReport 
     match inputs.detection.architecture() {
         Architecture::X64 => hijack_with_catalog(inputs, &catalog_x64(), attach),
         Architecture::X86 => {
-            attach.log(
-                "HIJACK: the x86 engine32 catalog is partially ported \
-                 (259 of 269 registered; the subset spans BGI through \
-                 Chartreux, with onscripter-family and the re-selected batch \
-                 plus the parent-header siblings, the Reallive/RGSS3 \
-                 families, the single-header portable signatures, and the \
-                 remaining-catalog sweep appended at the tail); \
-                 15 of 269 engines remain \
-                 unported",
-            );
-            hijack_with_catalog(inputs, &catalog_x86(), attach)
+            let catalog = catalog_x86();
+            attach.log(&format!(
+                "HIJACK: x86 engine catalog holds {} adapters",
+                catalog.len()
+            ));
+            hijack_with_catalog(inputs, &catalog, attach)
         }
     }
 }

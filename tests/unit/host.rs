@@ -953,6 +953,18 @@ fn parse_ordinal_matches_stoi_semantics() {
 }
 
 #[test]
+fn every_pc_fallback_hook_converts_to_a_config() {
+    for def in crate::pchooks::GDI_HOOKS
+        .iter()
+        .chain(crate::pchooks::GDI_PLUS_HOOKS)
+        .chain(crate::pchooks::OTHER_HOOKS)
+    {
+        let converted = raw_hook_to_config(&def.to_raw_hook_param());
+        assert!(converted.is_ok(), "{}: {converted:?}", def.function);
+    }
+}
+
+#[test]
 fn raw_hook_to_config_rejects_unbounded_stack_offsets() {
     let mut raw = raw_hook(0);
     raw.offset = 0x1001;

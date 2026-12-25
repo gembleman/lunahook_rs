@@ -132,6 +132,13 @@ impl Register {
         self.field_offset() - self.base_field_offset()
     }
 
+    pub const fn from_reg_word_offset(word_offset: i32) -> Option<Self> {
+        match word_offset.checked_mul(std::mem::size_of::<usize>() as i32) {
+            Some(offset) => Self::from_reg_offset(offset),
+            None => None,
+        }
+    }
+
     pub const fn from_reg_offset(offset: i32) -> Option<Self> {
         #[cfg(target_arch = "x86_64")]
         const REGISTERS: [Register; 16] = [

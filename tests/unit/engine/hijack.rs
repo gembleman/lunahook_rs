@@ -565,7 +565,12 @@ fn x86_input_runs_the_partial_catalog() {
     assert_eq!(report.engines_checked, catalog_x86().len());
     assert!(report.matched.is_empty());
     assert!(!report.any_attached());
-    assert!(attach.logs().iter().any(|log| log.contains("engine32")));
+    assert!(
+        attach
+            .logs()
+            .iter()
+            .any(|log| log.contains("x86 engine catalog holds 267 adapters"))
+    );
 }
 
 #[test]

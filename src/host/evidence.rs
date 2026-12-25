@@ -22,14 +22,19 @@ impl PcHookInstaller for SessionPcInstaller<'_> {
             .function_address(&units, function.as_bytes())
     }
 
-    fn install(&self, raw: &RawHookParam, address: usize) {
+    fn install(&self, raw: &RawHookParam, address: usize) -> bool {
         match raw_hook_to_config(raw) {
-            Ok(config) => {
-                if let Err(error) = install_with_wire(self.session, address, config, *raw) {
+            Ok(config) => match install_with_wire(self.session, address, config, *raw) {
+                Ok(_) => true,
+                Err(error) => {
                     self.log(&format!("PC fallback hook failed at {address:#x}: {error}"));
+                    false
                 }
+            },
+            Err(error) => {
+                self.log(&format!("PC fallback hook rejected: {error}"));
+                false
             }
-            Err(error) => self.log(&format!("PC fallback hook rejected: {error}")),
         }
     }
 }

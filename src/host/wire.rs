@@ -146,6 +146,14 @@ fn valid_host_stack_offset(offset: i32) -> bool {
     offset <= MAX_HOST_STACK_OFFSET
 }
 
+fn valid_host_length_offset(word_offset: i32) -> bool {
+    if word_offset < 0 {
+        Register::from_reg_word_offset(word_offset).is_some()
+    } else {
+        valid_host_stack_offset(word_offset)
+    }
+}
+
 pub fn raw_hook_to_config(raw: &RawHookParam) -> Result<HookConfig, HostHookError> {
     let flags = HookType::from_bits_truncate(raw.hook_type);
     if raw.jittype != JitType::PC {
@@ -170,8 +178,7 @@ pub fn raw_hook_to_config(raw: &RawHookParam) -> Result<HookConfig, HostHookErro
     {
         return Err(HostHookError::InvalidStackOffset);
     }
-    if flags.contains(HookType::USING_STRING)
-        && (raw.length_offset < 0 || raw.length_offset as i32 > MAX_HOST_STACK_OFFSET)
+    if flags.contains(HookType::USING_STRING) && !valid_host_length_offset(raw.length_offset as i32)
     {
         return Err(HostHookError::InvalidStackOffset);
     }

@@ -9,6 +9,7 @@ struct FakeInstaller {
     exports: Vec<(&'static str, &'static str, usize)>,
     installed: StdMutex<Vec<(String, String, usize)>>,
     logs: StdMutex<Vec<String>>,
+    rejected_function: Option<&'static str>,
 }
 
 impl FakeInstaller {
@@ -18,6 +19,7 @@ impl FakeInstaller {
             exports: exports.to_vec(),
             installed: StdMutex::new(Vec::new()),
             logs: StdMutex::new(Vec::new()),
+            rejected_function: None,
         }
     }
     fn installed(&self) -> Vec<(String, String, usize)> {
@@ -44,13 +46,17 @@ impl PcHookInstaller for FakeInstaller {
             .find(|(m, f, _)| *m == module && *f == function)
             .map(|(_, _, address)| *address)
     }
-    fn install(&self, raw: &RawHookParam, address: usize) {
+    fn install(&self, raw: &RawHookParam, address: usize) -> bool {
         let module = String::from_utf16_lossy(nul_terminated_u16(&raw.module));
         let function = String::from_utf8_lossy(nul_terminated_u8(&raw.function));
+        if self.rejected_function == Some(function.as_ref()) {
+            return false;
+        }
         self.installed
             .lock()
             .unwrap()
             .push((module, function.to_string(), address));
+        true
     }
 }
 
@@ -168,6 +174,18 @@ fn other_pc_installs_every_table_entry_in_order() {
         addresses,
         (0x1000..0x1000 + exports.len()).collect::<Vec<_>>()
     );
+}
+
+#[test]
+fn a_rejected_install_is_not_counted() {
+    let _serial = serial();
+    clear_hookonce();
+    let exports = other_exports();
+    let mut installer =
+        FakeInstaller::new(&["kernel32.dll", "user32.dll", "OLEAUT32.dll"], &exports);
+    installer.rejected_function = Some("lstrlenA");
+    assert_eq!(hook_other_pc(&installer, None), exports.len() - 1);
+    assert_eq!(installer.installed().len(), exports.len() - 1);
 }
 
 #[test]

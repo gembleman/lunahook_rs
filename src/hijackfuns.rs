@@ -20,7 +20,7 @@ pub trait PcHookInstaller: Send + Sync {
         self.resolve_export(&module, &function)
     }
 
-    fn install(&self, raw: &RawHookParam, address: usize);
+    fn install(&self, raw: &RawHookParam, address: usize) -> bool;
 }
 
 static HOOKONCE: LazyLock<Mutex<HashSet<usize>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
@@ -158,8 +158,7 @@ fn install_once(installer: &dyn PcHookInstaller, raw: &RawHookParam) -> bool {
         return false;
     }
     drop(once);
-    installer.install(raw, address);
-    true
+    installer.install(raw, address)
 }
 
 pub fn hook_gdi_gdiplus_d3dx(

@@ -314,6 +314,10 @@ fn read_base_slot(
 }
 
 fn read_length_slot(context: &HookContext, index: i32, reader: &dyn MemoryReader) -> Option<usize> {
+    if index < 0 {
+        return Register::from_reg_word_offset(index)
+            .map(|register| read_register(context, register));
+    }
     let index = usize::try_from(index).ok()?;
     let byte_offset = index.checked_mul(std::mem::size_of::<usize>())?;
     read_stack_slot(context, byte_offset, reader)
