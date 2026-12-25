@@ -441,7 +441,7 @@ unsafe fn yapi_inject(process: HANDLE, dll_path: &str, target_is_64: bool) -> bo
     }
     let result = match call
         .with_timeout(Duration::from_secs(15))
-        .call_function(&[remote_path.address().as_ptr() as usize as u64])
+        .call_function(&[remote_path.address()])
     {
         Ok(result) => result,
         Err(error) => {

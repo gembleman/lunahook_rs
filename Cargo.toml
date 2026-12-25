@@ -47,7 +47,7 @@ windows-sys = { version = "0.101", features = [
     "Win32_Globalization",
     "Win32_UI_Input_KeyboardAndMouse",
 ] }
-yapi = { package = "yapi-rs", version = "0.2.0" }
+yapi = { package = "yapi-rs", version = "0.3.0" }
 
 [profile.release]
 lto = false
